@@ -16,6 +16,8 @@ BRIEFING_FILE = DATA_DIR / "morning_briefing.json"
 
 # Bumped when the briefing format changes so stale entries regenerate
 CACHE_VERSION = 5
+# Some providers count internal reasoning against the output limit.
+BRIEFING_TOKEN_LIMIT = 4096
 
 # Step 1: select the most significant stories from the full pool
 DEFAULT_SELECTION_PROMPT = """\
@@ -141,42 +143,46 @@ async def _llm_call(system: str, user: str, max_tokens: int) -> str | None:
         return None
 
 
-async def _select_stories(candidates: list[dict]) -> list[dict]:
-    """
-    Ask LLM to pick the 3-5 most significant stories from the candidate pool.
-    Returns the selected story dicts. Skip the briefing if ranking fails.
-    """
-    user_message = _build_candidate_message(candidates)
-    raw = await _llm_call(_get_selection_prompt(), user_message, max_tokens=64)
-
-    if not raw:
-        logger.warning("Story selection LLM call failed — skipping briefing")
-        return []
-
-    # Strip markdown fences if present
-    raw = re.sub(r"^```[^\n]*\n?", "", raw.strip(), flags=re.MULTILINE)
-    raw = re.sub(r"```\s*$", "", raw.strip())
-
+def _parse_selection(raw: str, candidates: list[dict]) -> list[dict] | None:
+    """Distinguish an intentional empty list from an unusable answer."""
+    text = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw, flags=re.I)
     try:
-        indices = json.loads(raw.strip())
-        if not isinstance(indices, list):
-            raise ValueError("not a list")
-        if not indices:
-            return []
-        selected = []
-        for idx in indices:
-            if type(idx) is int and 1 <= idx <= len(candidates) and candidates[idx - 1] not in selected:
-                selected.append(candidates[idx - 1])
-                if len(selected) == 5:
-                    break
-        if selected:
-            logger.info("Story selection: chose %d from %d candidates: %s",
-                        len(selected), len(candidates), indices)
-            return selected
-    except Exception as e:
-        logger.warning("Story selection parse failed (%s) — raw: %.100s", e, raw)
+        indices = json.loads(text)
+    except ValueError:
+        return None
+    if isinstance(indices, dict):
+        indices = indices.get("selected", indices.get("indices"))
+    if not isinstance(indices, list):
+        return None
+    if not indices:
+        return []
+    selected = []
+    for idx in indices:
+        if isinstance(idx, str) and idx.strip().isascii() and idx.strip().isdigit() and len(idx) <= 5:
+            idx = int(idx)
+        if type(idx) is int and 1 <= idx <= len(candidates) and candidates[idx - 1] not in selected:
+            selected.append(candidates[idx - 1])
+            if len(selected) == 5:
+                break
+    return selected or None
 
-    return []
+
+async def _select_stories(candidates: list[dict]) -> list[dict] | None:
+    """Retry invalid output once, without replacing editorial ranking with feed order."""
+    user_message = _build_candidate_message(candidates)
+    prompt = _get_selection_prompt()
+    for attempt in range(2):
+        raw = await _llm_call(prompt, user_message, max_tokens=BRIEFING_TOKEN_LIMIT)
+        if raw is None:
+            logger.warning("Story selection request failed")
+            return None
+        selected = _parse_selection(raw, candidates)
+        if selected is not None:
+            logger.info("Story selection: chose %d from %d candidates", len(selected), len(candidates))
+            return selected
+        logger.warning("Story selection returned invalid IDs or format (attempt %d)", attempt + 1)
+        prompt += "\nReturn only a JSON array of up to five integer story IDs, with no explanation."
+    return None
 
 
 async def generate_briefing() -> str | None:
@@ -205,7 +211,11 @@ async def generate_briefing() -> str | None:
 
     # Step 1: select top stories
     selected = await _select_stories(candidates)
+    if selected is None:
+        logger.warning("Morning briefing unavailable: ranking failed")
+        return None
     if not selected:
+        logger.info("Morning briefing skipped: no stories selected")
         return None
 
     # Step 2: write briefing from selected stories only
@@ -220,8 +230,9 @@ async def generate_briefing() -> str | None:
         lines.append(line)
     user_message = "\n\n".join(lines)
 
-    briefing = await _llm_call(_get_briefing_prompt(), user_message, max_tokens=700)
-    if not briefing:
+    briefing = await _llm_call(_get_briefing_prompt(), user_message, max_tokens=BRIEFING_TOKEN_LIMIT)
+    if not briefing or not briefing.strip():
+        logger.warning("Morning briefing unavailable: writing failed for %d ranked stories", len(selected))
         return None
 
     # Only link explicitly identified sentences. Punctuation is ambiguous in prose.

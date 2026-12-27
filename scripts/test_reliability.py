@@ -1,12 +1,15 @@
 """Offline tests of briefing selection, publication and article delivery."""
 import json
+import sys
+from types import SimpleNamespace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
+from src.llm import call_llm
 from src import ai_summarizer as ai, builder, morning_briefer as briefing, news, scheduler, server
 
 
@@ -38,7 +41,39 @@ class ReliabilityTests(IsolatedAsyncioTestCase):
                          ["World", "Tech", "Science", "Health", "US", "Local"])
         with patch.object(briefing, "_llm_call", return_value="oops"):
             selected = await briefing._select_stories(pool)
-            self.assertEqual(selected, [])
+            self.assertIsNone(selected)
+
+    async def test_briefing_recovers_from_malformed_ranking(self):
+        with patch.object(briefing, "_llm_call", side_effect=[
+            "invalid", '```json{"selected":["7", "1", "7"]}```', "[1] First.\n[2] Second."
+        ]) as llm:
+            self.assertEqual(await briefing.generate_briefing(), "First. Second.")
+            self.assertEqual(llm.await_count, 3)
+            for call in llm.await_args_list:
+                self.assertGreaterEqual(call.kwargs["max_tokens"], 2048)
+        self.assertEqual(briefing.current_briefing(self.stories)["selected_urls"],
+                         [self.stories[1]["url"], self.stories[0]["url"]])
+        self.assertIn("Also worth reading", builder.build_page())
+
+    async def test_truncation_recovery_through_rendered_page(self):
+        provider = AsyncMock(side_effect=[
+            completion("length", "[1]"), completion("stop", "[2]"),
+            completion("length", "[1] Incomplete"), completion("stop", "[1] Verified story."),
+        ])
+        with patch.dict(sys.modules, {"litellm": SimpleNamespace(acompletion=provider)}):
+            await briefing.generate_briefing()
+        page = builder.build_page()
+        self.assertIn("Verified story.", page)
+        self.assertNotIn("Incomplete", page)
+        self.assertIn('class="brief-ref"', page)
+        self.assertEqual(briefing.current_briefing(self.stories)["selected_urls"],
+                         [self.stories[6]["url"]])
+
+    async def test_empty_ranking_does_not_invent_picks(self):
+        with patch.object(briefing, "_llm_call", return_value="[]") as llm:
+            self.assertIsNone(await briefing.generate_briefing())
+            llm.assert_awaited_once()
+        self.assertFalse(briefing.current_briefing(self.stories))
 
     async def test_top_five_can_all_be_world(self):
         with patch.object(briefing, "_MAX_CANDIDATES", 60), patch.object(
@@ -153,3 +188,38 @@ class ReliabilityTests(IsolatedAsyncioTestCase):
             await ai.summarize_on_demand(url, "Headline", "", include_context=False)
             model.assert_awaited_once_with("Headline", body.strip())
             download.assert_not_awaited()
+
+def completion(reason, content):
+    choice = SimpleNamespace(finish_reason=reason, message=SimpleNamespace(content=content))
+    return SimpleNamespace(choices=[choice])
+
+
+class TruncationTests(IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.provider = AsyncMock()
+        self.enterContext(patch.dict(sys.modules, {"litellm": SimpleNamespace(acompletion=self.provider)}))
+
+    async def test_truncated_ranking_retries_and_discards_partial_ids(self):
+        self.provider.side_effect = [completion("length", "[1]"), completion("stop", "[2]")]
+        stories = [story("World", 1), story("World", 2)]
+        self.assertEqual(await briefing._select_stories(stories), stories[1:])
+        self.assertEqual([c.kwargs["max_tokens"] for c in self.provider.await_args_list], [4096, 8192])
+
+    async def test_repeated_truncation_stops_after_one_retry(self):
+        self.provider.return_value = completion("max_tokens", "incomplete")
+        with self.assertRaisesRegex(ValueError, "truncated at max_tokens=8192"):
+            await call_llm("system", "user", max_tokens=4096)
+        self.assertEqual(self.provider.await_count, 2)
+
+    async def test_background_respects_call_cap_on_truncation(self):
+        self.provider.return_value = completion("length", "incomplete")
+        self.assertIsNone(await ai._call_context_llm("Headline"))
+        self.provider.assert_awaited_once()
+
+    async def test_curation_and_clustering_allow_reasoning_tokens(self):
+        from src import news_clusterer, news_curator
+        self.provider.side_effect = [completion("stop", "{}"), completion("stop", "Complete.")]
+        await news_curator._call_curation_llm("Candidates")
+        merged = await news_clusterer._synthesize_cluster([story("World", i) for i in range(2)], {})
+        self.assertEqual(merged["lede"], "Complete.")
+        self.assertEqual([c.kwargs["max_tokens"] for c in self.provider.await_args_list], [8192, 4096])

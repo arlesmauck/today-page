@@ -273,7 +273,8 @@ async def _call_context_llm(headline: str) -> str | None:
             _load_prompts()["context_prompt"],
             f"News headline: {headline}",
             model=CONTEXT_MODEL,
-            max_tokens=256,
+            max_tokens=4096,
+            retry_truncated=False,  # Respect the per-refresh background call cap.
             api_key=CONTEXT_API_KEY or None,
         )
         logger.debug("Context LLM responded for %r", headline[:60])

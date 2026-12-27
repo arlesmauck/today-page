@@ -12,6 +12,7 @@ async def call_llm(
     *,
     model: str | None = None,
     max_tokens: int = 512,
+    retry_truncated: bool = True,
     api_key: str | None = None,
     api_base: str | None = None,
 ) -> str:
@@ -45,12 +46,18 @@ async def call_llm(
     if effective_base:
         kwargs["api_base"] = effective_base
 
-    # Bound the whole call, including provider retries, so slots are released.
+    # Keep both attempts within one deadline. A truncated response can contain
+    # only reasoning tokens, or a plausible but incomplete list of story IDs.
     async with asyncio.timeout(120):
-        response = await litellm.acompletion(**kwargs)
-    choice = response.choices[0]
+        choice = (await litellm.acompletion(**kwargs)).choices[0]
+        if retry_truncated and choice.finish_reason in ("length", "max_tokens"):
+            kwargs["max_tokens"] = max_tokens * 2
+            logger.warning("LLM output truncated at %d tokens; retrying once with %d",
+                           max_tokens, kwargs["max_tokens"])
+            choice = (await litellm.acompletion(**kwargs)).choices[0]
+
     if choice.finish_reason in ("length", "max_tokens"):
         raise ValueError(
-            f"LLM response truncated at max_tokens={max_tokens} (finish_reason={choice.finish_reason})"
+            f"LLM response truncated at max_tokens={kwargs['max_tokens']} (finish_reason={choice.finish_reason})"
         )
     return choice.message.content.strip()

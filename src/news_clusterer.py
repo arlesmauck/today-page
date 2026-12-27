@@ -141,7 +141,7 @@ async def _synthesize_cluster(cluster: list[dict], cache: dict) -> dict:
         synthesized_lede = await call_llm(
             SYNTHESIS_SYSTEM_PROMPT,
             user_message,
-            max_tokens=256,
+            max_tokens=4096,
         )
     except Exception as e:
         logger.error("Synthesis LLM call failed for cluster %r: %s", rep.get("headline", "")[:60], e)

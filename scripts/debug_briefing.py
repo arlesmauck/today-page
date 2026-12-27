@@ -121,6 +121,9 @@ async def run_regen() -> None:
 async def run_dry(candidates: list[dict]) -> None:
     print(f"\n  [--dry] Running selection LLM call only…")
     selected = await _select_stories(candidates)
+    if selected is None:
+        print("  Ranking failed. Check the provider logs.")
+        return
     show_selected(selected)
     show_briefing_prompt()
     print(f"\n  [--dry] Skipping briefing write step.")

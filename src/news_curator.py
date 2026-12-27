@@ -169,7 +169,7 @@ async def _call_curation_llm(user_message: str) -> str | None:
             _get_curation_prompt(),
             user_message,
             # Allow enough room for the JSON selection response and model reasoning.
-            max_tokens=2048,
+            max_tokens=8192,
         )
     except Exception as e:
         logger.error("Curation LLM call failed: %s", e)

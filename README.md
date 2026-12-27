@@ -85,7 +85,7 @@ CONTEXT_API_KEY=          # only if it differs from AI_API_KEY
 
 The context cap in Settings applies to all readers combined, including on-demand clicks. Each full refresh resets the allowance. Set it to zero for unlimited calls. After the cap is reached, new summaries still work without background context.
 
-**Refresh behavior** — weather, calendar and news load concurrently. Supplementary Google News feeds fill gaps after the primary feeds are deduplicated. Unchanged curation results can be reused for up to four refresh intervals or six hours, whichever is shorter. Simultaneous clicks on one article share a request. Each AI call has a two-minute timeout, including retries.
+**Refresh behavior** — weather, calendar and news load concurrently. Supplementary Google News feeds fill gaps after the primary feeds are deduplicated. Unchanged curation results can be reused for up to four refresh intervals or six hours, whichever is shorter. Simultaneous clicks on one article share a request. A truncated AI response gets one retry with twice the output allowance, which may increase provider charges. Background calls skip this retry to respect their call cap. Each AI request has a two-minute deadline including the truncation retry.
 
 **Custom prompts** — every prompt in the pipeline (summary, context, curation, briefing, selection) can be edited in the settings panel and is persisted to `data/prompts.json`. Reset to the built-in defaults from the same panel.
 
