@@ -1,4 +1,5 @@
 """Shared LLM call utility — wraps litellm.acompletion boilerplate."""
+import asyncio
 import logging
 from typing import Any
 
@@ -44,7 +45,9 @@ async def call_llm(
     if effective_base:
         kwargs["api_base"] = effective_base
 
-    response = await litellm.acompletion(**kwargs)
+    # Bound the whole call, including provider retries, so slots are released.
+    async with asyncio.timeout(120):
+        response = await litellm.acompletion(**kwargs)
     choice = response.choices[0]
     if choice.finish_reason in ("length", "max_tokens"):
         raise ValueError(

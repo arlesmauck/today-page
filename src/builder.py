@@ -136,13 +136,19 @@ def build_page() -> str:
 
     # Load morning briefing
     morning_briefing = None
+    references = []
+    covered = {}
     if AI_SUMMARY_ENABLED:
-        from src.morning_briefer import BRIEFING_FILE
-        if BRIEFING_FILE.exists():
-            try:
-                morning_briefing = json.loads(BRIEFING_FILE.read_text()).get("briefing")
-            except (json.JSONDecodeError, OSError):
-                pass
+        from src.morning_briefer import current_briefing
+        from src.ai_summarizer import prepare_cards
+        briefing = current_briefing(news)
+        morning_briefing = briefing.get("briefing")
+        urls = briefing.get("selected_urls", [])
+        sentences = briefing.get("sentences", [])
+        covered = {url: n for n, url in enumerate(urls, 1)}
+        if sentences and len(sentences) == len(urls):
+            references = sentences
+        prepare_cards(news)
 
     # Render template
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(TEMPLATE_DIR))
@@ -174,6 +180,9 @@ def build_page() -> str:
         curation_enabled=curation_enabled,
         unselected_count=unselected_count,
         morning_briefing=morning_briefing,
+        references=references,
+        covered=covered,
+        show_more=bool(covered) and any(s.get("url") not in covered for s in news),
     )
 
     return html

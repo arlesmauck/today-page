@@ -540,17 +540,23 @@ async def summarize_story(
     url: str = Query(..., description="Article URL"),
     headline: str = Query(..., description="Story headline"),
     lede: str = Query("", description="RSS lede as fallback input"),
+    include_context: bool = True,
 ):
     """Summarize a story on demand. Cache-first; calls LLM only on cache miss."""
     if not AI_SUMMARY_ENABLED:
         return JSONResponse(status_code=503, content={"error": "AI summarization not configured"})
     from src.ai_summarizer import summarize_on_demand
     try:
-        result = await summarize_on_demand(url, headline, lede)
+        result = await summarize_on_demand(url, headline, lede, include_context=include_context)
+        if result.get("error") == "insufficient_text":
+            return JSONResponse(status_code=422, content={
+                "error": "Too little article text to summarize. Open the original story instead.",
+                "code": "insufficient_text",
+            })
         if not result.get("brief") or not result.get("detail"):
             return JSONResponse(
-                status_code=422,
-                content={"error": "Could not generate a detailed summary for this story"},
+                status_code=502,
+                content={"error": "The summary service couldn’t return a complete answer. Try again."},
             )
         return result
     except Exception as e:

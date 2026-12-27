@@ -84,17 +84,14 @@ def _get_curation_prompt() -> str:
 
 
 def _input_hash(stories: list[dict]) -> str:
-    """SHA256 of sorted story URLs plus per-category quality gates — cache key.
-
-    Gates are folded in so changing a category's strict/relaxed setting
-    invalidates the cached selection immediately.
-    """
-    urls = sorted(s.get("url", "") for s in stories)
+    """Invalidate selection when story content, instructions or gates change."""
+    fields = ("url", "category", "source", "headline", "lede")
+    inputs = sorted(tuple(s.get(key) or "" for key in fields) for s in stories)
     gates = sorted(
         f"{cat}:{get_quality_gate(cat)}"
         for cat in {s.get("category", "") for s in stories}
     )
-    return hashlib.sha256(json.dumps([urls, gates]).encode()).hexdigest()[:16]
+    return hashlib.sha256(json.dumps([inputs, gates, AI_MODEL, _get_curation_prompt()]).encode()).hexdigest()[:16]
 
 
 def _load_cache() -> dict:
@@ -198,12 +195,12 @@ async def curate_news() -> int:
     current_hash = _input_hash(stories)
     cache = _load_cache()
 
-    # Cache hit: same story pool and cache is fresher than one refresh interval
+    # Scheduled runs sleep a full interval after completion. Allow reuse across cycles.
     if cache.get("input_hash") == current_hash:
         try:
             cached_at = datetime.fromisoformat(cache["curated_at"])
             age_seconds = (datetime.now(timezone.utc) - cached_at).total_seconds()
-            if age_seconds < REFRESH_INTERVAL:
+            if 0 <= age_seconds < min(4 * REFRESH_INTERVAL, 6 * 3600):
                 selections: dict[str, str] = cache.get("selections", {})
                 logger.info("Curation cache hit — reusing selection for unchanged story pool")
                 return _apply_selections(stories, selections)

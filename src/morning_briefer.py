@@ -3,9 +3,11 @@ import hashlib
 import json
 import logging
 import re
+from itertools import zip_longest
 from datetime import datetime, timezone
 
-from src.config import AI_SUMMARY_ENABLED, DATA_DIR, _MAX_BRIEFING_CANDIDATES as _MAX_CANDIDATES
+from src.app_settings import get_timezone
+from src.config import AI_MODEL, AI_SUMMARY_ENABLED, DATA_DIR, _MAX_BRIEFING_CANDIDATES as _MAX_CANDIDATES
 from src.news import load_news
 
 logger = logging.getLogger("morning_briefer")
@@ -13,7 +15,7 @@ logger = logging.getLogger("morning_briefer")
 BRIEFING_FILE = DATA_DIR / "morning_briefing.json"
 
 # Bumped when the briefing format changes so stale entries regenerate
-CACHE_VERSION = 3
+CACHE_VERSION = 5
 
 # Step 1: select the most significant stories from the full pool
 DEFAULT_SELECTION_PROMPT = """\
@@ -24,6 +26,9 @@ matter next month. Prefer verified specifics over vague or speculative claims.
 Reject clickbait, outrage and reaction pieces, celebrity and viral items, listicles, opinion, \
 and marketing — however prominently they are placed. Never pick a story for its headline alone.
 When several stories cover the same event, pick only the strongest one.
+Rank by newsworthiness alone, most consequential first. Ignore list position and category balance.
+All five stories can come from the same category, including World. Never substitute a less
+important story for variety.
 Fewer than 3 is the right answer when the day is genuinely thin.
 Respond with a JSON array of the story numbers you selected. Example: [1, 4, 7]
 Nothing else — just the JSON array."""
@@ -44,7 +49,8 @@ say plainly when something is alleged or projected rather than established.
 Say only what the stories support — no speculation about what happens next.
 Do not invent connections between unrelated stories. If two stories are genuinely connected, \
 you may note that in a sentence. Otherwise treat each on its own terms.
-Output only the sentences, nothing else."""
+Use one line per story. Start each line with its supplied number in brackets, e.g. [1],
+followed by that story's sentence. Keep the supplied order. Output nothing else."""
 
 
 def _get_selection_prompt() -> str:
@@ -63,10 +69,42 @@ def _get_briefing_prompt() -> str:
         return DEFAULT_BRIEFING_PROMPT
 
 
+def _candidates(stories: list[dict]) -> list[dict]:
+    """Give each category a turn before taking another story from the same feed."""
+    groups = {}
+    for story in stories:
+        if story.get("headline"):
+            groups.setdefault(story.get("category", ""), []).append(story)
+    pool = []
+    seen = set()
+    for row in zip_longest(*groups.values()):
+        for story in row:
+            if len(pool) >= _MAX_CANDIDATES:
+                return pool
+            if story:
+                key = story.get("url") or story["headline"]
+                if key not in seen:
+                    seen.add(key)
+                    pool.append(story)
+    return pool
+
+
 def _input_hash(stories: list[dict]) -> str:
-    """SHA256 of sorted headline+category strings — cache key."""
-    keys = sorted(f"{s.get('category','')}:{s.get('headline','')}" for s in stories)
-    return hashlib.sha256(json.dumps(keys).encode()).hexdigest()[:16]
+    fields = ("url", "category", "source", "headline", "lede")
+    inputs = [[s.get(k) for k in fields] for s in stories]
+    key = [datetime.now(get_timezone()).date().isoformat(), AI_MODEL,
+           _get_selection_prompt(), _get_briefing_prompt(), inputs]
+    return hashlib.sha256(json.dumps(key).encode()).hexdigest()
+
+
+def current_briefing(stories: list[dict]) -> dict:
+    """Only publish prose that matches today's visible inputs and configuration."""
+    cache = _load_cache()
+    if (isinstance(cache, dict) and cache.get("version") == CACHE_VERSION
+            and isinstance(cache.get("briefing"), str) and cache["briefing"].strip()
+            and stories and cache.get("input_hash") == _input_hash(_candidates(stories))):
+        return cache
+    return {}
 
 
 def _load_cache() -> dict:
@@ -106,14 +144,14 @@ async def _llm_call(system: str, user: str, max_tokens: int) -> str | None:
 async def _select_stories(candidates: list[dict]) -> list[dict]:
     """
     Ask LLM to pick the 3-5 most significant stories from the candidate pool.
-    Returns the selected story dicts. Falls back to first 5 on any failure.
+    Returns the selected story dicts. Skip the briefing if ranking fails.
     """
     user_message = _build_candidate_message(candidates)
     raw = await _llm_call(_get_selection_prompt(), user_message, max_tokens=64)
 
     if not raw:
-        logger.warning("Story selection LLM call failed — using first 5 candidates")
-        return candidates[:5]
+        logger.warning("Story selection LLM call failed — skipping briefing")
+        return []
 
     # Strip markdown fences if present
     raw = re.sub(r"^```[^\n]*\n?", "", raw.strip(), flags=re.MULTILINE)
@@ -123,10 +161,14 @@ async def _select_stories(candidates: list[dict]) -> list[dict]:
         indices = json.loads(raw.strip())
         if not isinstance(indices, list):
             raise ValueError("not a list")
+        if not indices:
+            return []
         selected = []
         for idx in indices:
-            if isinstance(idx, int) and 1 <= idx <= len(candidates):
+            if type(idx) is int and 1 <= idx <= len(candidates) and candidates[idx - 1] not in selected:
                 selected.append(candidates[idx - 1])
+                if len(selected) == 5:
+                    break
         if selected:
             logger.info("Story selection: chose %d from %d candidates: %s",
                         len(selected), len(candidates), indices)
@@ -134,7 +176,7 @@ async def _select_stories(candidates: list[dict]) -> list[dict]:
     except Exception as e:
         logger.warning("Story selection parse failed (%s) — raw: %.100s", e, raw)
 
-    return candidates[:5]
+    return []
 
 
 async def generate_briefing() -> str | None:
@@ -153,15 +195,13 @@ async def generate_briefing() -> str | None:
     if not all_stories:
         return None
 
-    candidates = all_stories[:_MAX_CANDIDATES]
-    current_hash = _input_hash(candidates)
-
-    cache = _load_cache()
-    if (cache.get("version") == CACHE_VERSION
-            and cache.get("input_hash") == current_hash
-            and cache.get("briefing")):
-        logger.debug("Morning briefing cache hit — skipping LLM calls")
+    candidates = _candidates(all_stories)
+    if not candidates:
+        return None
+    cache = current_briefing(all_stories)
+    if cache:
         return cache["briefing"]
+    current_hash = _input_hash(candidates)
 
     # Step 1: select top stories
     selected = await _select_stories(candidates)
@@ -170,11 +210,11 @@ async def generate_briefing() -> str | None:
 
     # Step 2: write briefing from selected stories only
     lines = []
-    for s in selected:
+    for number, s in enumerate(selected, 1):
         cat = s.get("category", "")
         headline = s.get("headline", "")
         lede = s.get("lede", "")
-        line = f"{cat}: {headline}"
+        line = f"[{number}] {cat}: {headline}"
         if lede:
             line += f"\n  {lede}"
         lines.append(line)
@@ -184,10 +224,26 @@ async def generate_briefing() -> str | None:
     if not briefing:
         return None
 
+    # Only link explicitly identified sentences. Punctuation is ambiguous in prose.
+    sentences = []
+    parts = [line.strip() for line in briefing.splitlines() if line.strip()]
+    if len(parts) == len(selected):
+        for number, part in enumerate(parts, 1):
+            prefix = f"[{number}]"
+            sentence = part.removeprefix(prefix).strip()
+            if not part.startswith(prefix) or not sentence:
+                sentences = []
+                break
+            sentences.append(sentence)
+    if sentences:
+        briefing = " ".join(sentences)
+
     BRIEFING_FILE.write_text(json.dumps({
+        "sentences": sentences,
         "version": CACHE_VERSION,
         "input_hash": current_hash,
         "briefing": briefing,
+        "selected_urls": [s.get("url") for s in selected if s.get("url")],
         "selected_headlines": [s.get("headline", "") for s in selected],
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }, indent=2, ensure_ascii=False))

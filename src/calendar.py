@@ -1,6 +1,6 @@
 """Fetch and parse calendar events from iCal (.ics) feeds."""
 import asyncio
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 import httpx
 from icalendar import Calendar
 from dateutil.rrule import rrule, WEEKLY, DAILY, MONTHLY, YEARLY
@@ -138,7 +138,7 @@ def _expand_rrule(component, start: datetime, end: datetime | None) -> list[tupl
         kwargs["byweekday"] = byweekday
     if count:
         kwargs["count"] = count
-    if window_end:
+    elif window_end:
         kwargs["until"] = window_end
 
     try:
@@ -182,149 +182,46 @@ def _expand_rrule(component, start: datetime, end: datetime | None) -> list[tupl
 
 
 def extract_events(ical_text: str, target_date: date) -> list[dict]:
-    """Extract events from ical text for a specific date."""
-    cal = Calendar.from_ical(ical_text)
-    events = []
-    for component in cal.walk():
-        if component.name != "VEVENT":
-            continue
+    """Extract events for one day using the same rules as the dashboard."""
+    return _events_by_day(ical_text, target_date, 1)[0]
 
+
+def _events_by_day(ical_text: str, first: date, days: int) -> list[list[dict]]:
+    """Parse the feed and expand each recurrence once for the entire window."""
+    buckets = [[] for _ in range(days)]
+    window_start = normalize_dt(first)
+    window_end = window_start + timedelta(days=days)
+    for component in Calendar.from_ical(ical_text).walk("VEVENT"):
         dtstart = component.get("dtstart")
-        dtend = component.get("dtend")
-        summary = str(component.get("summary", ""))
-        location = str(component.get("location", ""))
-        description = str(component.get("description", ""))
-
         if not dtstart:
             continue
-
-        start_value = dtstart.dt
-        end_value = dtend.dt if dtend else None
-        rrule_prop = component.get("rrule")
-
-        # Detect all-day events: DTSTART is a date, not a datetime
-        is_all_day = isinstance(start_value, date) and not isinstance(start_value, datetime)
-
-        # Handle recurring events
-        if rrule_prop and not is_all_day:
-            # Build a datetime range for the target day
-            day_start = datetime(target_date.year, target_date.month, target_date.day, tzinfo=get_timezone())
-            day_end = day_start + timedelta(days=1)
-
-            for occ_start, occ_end in _expand_rrule(component, day_start, day_end):
-                # Check if this occurrence falls on target_date (start or spans)
-                if occ_start.date() == target_date:
-                    events.append({
-                        "summary": summary,
-                        "start": occ_start,
-                        "end": occ_end,
-                        "location": location,
-                        "description": description,
-                        "all_day": False,
-                        "all_day_date": None,
-                    })
-                elif occ_end and occ_start.date() <= target_date <= occ_end.date():
-                    events.append({
-                        "summary": summary,
-                        "start": occ_start,
-                        "end": occ_end,
-                        "location": location,
-                        "description": description,
-                        "all_day": False,
-                        "all_day_date": None,
-                    })
-
-            # Also handle all-day recurring events
-            continue
-        elif rrule_prop and is_all_day:
-            # All-day recurring events
-            day_start = datetime(
-                target_date.year, target_date.month, target_date.day, tzinfo=get_timezone()
-            )
-            day_end = day_start + timedelta(days=1)
-
-            for occ_start, occ_end in _expand_rrule(component, day_start, day_end):
-                # For all-day, compare dates
-                occ_date = occ_start.date()
-                occ_end_date = occ_end.date() if occ_end else occ_date
-
-                if occ_date == target_date:
-                    events.append({
-                        "summary": summary,
-                        "start": None,
-                        "end": None,
-                        "location": location,
-                        "description": description,
-                        "all_day": True,
-                        "all_day_date": str(occ_date),
-                    })
-                elif occ_end_date and occ_date <= target_date < occ_end_date:
-                    events.append({
-                        "summary": summary,
-                        "start": None,
-                        "end": None,
-                        "location": location,
-                        "description": description,
-                        "all_day": True,
-                        "all_day_date": str(occ_date),
-                    })
-            continue
-
-        # Non-recurring events below
-        if is_all_day:
-            # All-day events: compare raw dates, no timezone conversion
-            if start_value == target_date:
-                events.append({
-                    "summary": summary,
-                    "start": None,
-                    "end": None,
-                    "location": location,
-                    "description": description,
-                    "all_day": True,
-                    "all_day_date": str(start_value),
-                })
-            # Multi-day all-day events spanning target date
-            elif end_value and isinstance(end_value, date):
-                if start_value <= target_date < end_value:
-                    events.append({
-                        "summary": summary,
-                        "start": None,
-                        "end": None,
-                        "location": location,
-                        "description": description,
-                        "all_day": True,
-                        "all_day_date": str(start_value),
-                    })
+        all_day = isinstance(dtstart.dt, date) and not isinstance(dtstart.dt, datetime)
+        if component.get("rrule"):
+            occurrences = _expand_rrule(component, window_start, window_end)
         else:
-            # Timed events: convert to timezone-aware datetime
-            start_dt = normalize_dt(start_value)
-            end_dt = normalize_dt(end_value) if end_value else None
+            dtend = component.get("dtend")
+            occurrences = [(normalize_dt(dtstart.dt), normalize_dt(dtend.dt) if dtend else None)]
 
-            if start_dt.date() == target_date:
-                events.append({
-                    "summary": summary,
-                    "start": start_dt,
-                    "end": end_dt,
-                    "location": location,
-                    "description": description,
-                    "all_day": False,
-                    "all_day_date": None,
-                })
-            # Timed events that span across target date
-            elif end_dt and start_dt.date() <= target_date <= end_dt.date():
-                events.append({
-                    "summary": summary,
-                    "start": start_dt,
-                    "end": end_dt,
-                    "location": location,
-                    "description": description,
-                    "all_day": False,
-                    "all_day_date": None,
+        for start, end in occurrences:
+            # All-day DTEND is exclusive. Preserve inclusive timed end dates.
+            first_index = (start.date() - first).days
+            last_index = first_index
+            if end:
+                last_index = max(first_index, (end.date() - first).days - int(all_day))
+            for index in range(max(0, first_index), min(days, last_index + 1)):
+                buckets[index].append({
+                    "summary": str(component.get("summary", "")),
+                    "location": str(component.get("location", "")),
+                    "description": str(component.get("description", "")),
+                    "start": None if all_day else start,
+                    "end": None if all_day else end,
+                    "all_day": all_day,
+                    "all_day_date": str(start.date()) if all_day else None,
                 })
 
-    # Sort: all-day events first, then timed events by start time
-    events.sort(key=lambda e: (0 if e["all_day"] else 1, e["start"] or datetime.min.replace(tzinfo=get_timezone())))
-    return events
+    for events in buckets:
+        events.sort(key=lambda event: (not event["all_day"], event["start"]))
+    return buckets
 
 
 async def fetch_calendar(url: str) -> str:
@@ -366,31 +263,30 @@ async def fetch_all_calendars() -> dict:
     urls = load_calendar_urls()
     now = datetime.now(get_timezone())
     today = now.date()
-    tomorrow = (now + timedelta(days=1)).date()
-
     all_today = []
     all_tomorrow = []
-    all_lookahead = []  # next 7 days after tomorrow
+    all_lookahead = []
+    limit = asyncio.Semaphore(4)
 
-    for url in urls:
-        try:
-            ical_text = await fetch_calendar(url)
-            today_events = extract_events(ical_text, today)
-            tomorrow_events = extract_events(ical_text, tomorrow)
-            all_today.extend(today_events)
-            all_tomorrow.extend(tomorrow_events)
+    async def load_feed(url):
+        async with limit:
+            text = await fetch_calendar(url)
+            return await asyncio.to_thread(_events_by_day, text, today, 8)
 
-            # Look ahead: days 2-7 after today
-            for offset in range(2, 8):
-                look_date = (now + timedelta(days=offset)).date()
-                look_events = extract_events(ical_text, look_date)
-                for ev in look_events:
-                    ev["_look_day"] = look_date
-                    ev["_look_day_name"] = look_date.strftime("%A")
-                all_lookahead.extend(look_events)
-        except Exception as e:
-            print(f"Error processing calendar {url}: {e}")
+    feeds = await asyncio.gather(*(load_feed(url) for url in urls), return_exceptions=True)
+    for index, buckets in enumerate(feeds):
+        if isinstance(buckets, Exception):
+            # Calendar URLs and exception messages may contain private tokens.
+            print(f"Calendar {index + 1} failed: {type(buckets).__name__}")
             continue
+        all_today.extend(buckets[0])
+        all_tomorrow.extend(buckets[1])
+        for offset, events in enumerate(buckets[2:], start=2):
+            look_date = today + timedelta(days=offset)
+            for event in events:
+                event["_look_day"] = look_date
+                event["_look_day_name"] = look_date.strftime("%A")
+            all_lookahead.extend(events)
 
     # Sort: all-day events first, then timed events by start time
     all_today.sort(key=lambda e: (0 if e["all_day"] else 1, e["start"].isoformat() if e["start"] else ""))

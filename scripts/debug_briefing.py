@@ -22,7 +22,7 @@ from src.morning_briefer import (
     BRIEFING_FILE,
     DEFAULT_BRIEFING_PROMPT,
     DEFAULT_SELECTION_PROMPT,
-    _MAX_CANDIDATES,
+    _candidates,
     _build_candidate_message,
     _get_briefing_prompt,
     _get_selection_prompt,
@@ -139,7 +139,7 @@ def main() -> None:
         print("No stories in news.json — run a news refresh first.")
         sys.exit(1)
 
-    candidates = all_stories[:_MAX_CANDIDATES]
+    candidates = _candidates(all_stories)
     current_hash = _input_hash(candidates)
 
     print(f"\nTotal stories: {len(all_stories)}  |  Candidates: {len(candidates)}  |  Hash: {current_hash}")

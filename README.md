@@ -68,18 +68,24 @@ AI_MODEL=ollama/llama3.2                           # local; AI_API_BASE for remo
 
 **Clustering** — when multiple outlets cover the same event, the stories are merged into one with a synthesized lede, so you read an event once, not six times.
 
-**Summaries** — each story gets a neutral, factual summary written from the article text (fetched and extracted with trafilatura). Cached for 7 days; click a story on the page to summarize it on demand.
+**Summaries** — More detail uses substantial publisher text from the current RSS refresh when available, otherwise it fetches the article. Excerpt-only summaries are labeled and expire after an hour. Article summaries last up to seven days. A changed headline, excerpt, feed body, model or summary prompt invalidates the entry. Matching details are embedded at page build time.
 
-**Morning briefing** — the AI picks the 3–5 most consequential stories of the day and writes a prose briefing paragraph that opens the page.
+**Local coverage** — thin Google News redirects show a source link. For Denver, try adding `https://denverite.com/feed/` or `https://coloradosun.com/feed/` under Local in Settings. Configuring a Local publisher replaces the automatic location search.
 
-**Background context** — optionally, a second model writes a per-story "Background" primer. Point `CONTEXT_MODEL` at something with built-in web search for best results, e.g. `openrouter/perplexity/sonar`:
+**Morning briefing** — candidates rotate across categories. The default prompt ranks up to five stories by impact alone, even if all come from World. If selection fails, the briefing is omitted until the next refresh. Numbered references open the corresponding cards when the writer returns valid story numbers. Also worth reading shows the remaining stories. All cards stay in their categories. A briefing expires when the local day, candidate inputs, model or briefing prompts change.
+
+**Optional preloading** — set `BRIEFING_PRELOAD=2` in the server environment to prepare the first two eligible briefing articles after each refresh. The default is 0. The maximum is 5. Cache misses can incur AI charges even if nobody opens the story. Preloading runs after publication and shares work with reader clicks.
+
+**Background context** — the page waits until you click Background to request the optional second model. Point `CONTEXT_MODEL` at something with built-in web search for best results, e.g. `openrouter/perplexity/sonar`:
 
 ```bash
 CONTEXT_MODEL=openrouter/perplexity/sonar
 CONTEXT_API_KEY=          # only if it differs from AI_API_KEY
 ```
 
-The number of context calls per refresh is capped (settings panel) to bound cost when many new stories arrive at once.
+The context cap in Settings applies to all readers combined, including on-demand clicks. Each full refresh resets the allowance. Set it to zero for unlimited calls. After the cap is reached, new summaries still work without background context.
+
+**Refresh behavior** — weather, calendar and news load concurrently. Supplementary Google News feeds fill gaps after the primary feeds are deduplicated. Unchanged curation results can be reused for up to four refresh intervals or six hours, whichever is shorter. Simultaneous clicks on one article share a request. Each AI call has a two-minute timeout, including retries.
 
 **Custom prompts** — every prompt in the pipeline (summary, context, curation, briefing, selection) can be edited in the settings panel and is persisted to `data/prompts.json`. Reset to the built-in defaults from the same panel.
 
@@ -149,7 +155,7 @@ Most settings are managed in the ⚙ settings panel (`data/settings.json`) and a
 | `NEWS_QUALITY_{CATEGORY}` | Per-category gate: `strict` or `relaxed` | `relaxed` |
 | `NEWS_GNEWS_{CATEGORY}` | Include Google News supplements: `true`/`false` | `true` |
 | `MAX_ARTICLE_CHARS` | Article text sent to the summarizer | `8000` |
-| `MAX_BRIEFING_CANDIDATES` | Stories considered for the morning briefing | `15` |
+| `MAX_BRIEFING_CANDIDATES` | Stories considered for the morning briefing | `60` |
 
 Seeded defaults (change them in the settings panel instead of `.env`): `LATITUDE`, `LONGITUDE`, `LOCATION_NAME`, `TIMEZONE`, `USER_NAME`, `PAGE_TITLE`, `NEWS_FEED_*_URL`, `*_CALENDAR_URL`, `STORIES_PER_CATEGORY`, `CLUSTER_THRESHOLD`.
 
@@ -211,6 +217,13 @@ python -m src.main
 ```
 
 This starts the scheduler and the web server together on port 8080. AI features activate when `AI_API_KEY` is set in the environment; without it the pipeline is skipped and RSS excerpts are shown.
+
+Run the offline checks from the repository root with Python 3.11 or newer.
+
+```bash
+python scripts/test_review.py
+python -m unittest scripts.test_performance scripts.test_reliability
+```
 
 ---
 

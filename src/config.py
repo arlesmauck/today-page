@@ -71,4 +71,7 @@ CONTEXT_API_KEY = os.getenv("CONTEXT_API_KEY", AI_API_KEY)
 STORIES_PER_CATEGORY = int(os.getenv("STORIES_PER_CATEGORY", "6"))
 CLUSTER_THRESHOLD = float(os.getenv("CLUSTER_THRESHOLD", "0.3"))
 MAX_ARTICLE_CHARS = int(os.getenv("MAX_ARTICLE_CHARS", "8000"))
-_MAX_BRIEFING_CANDIDATES = int(os.getenv("MAX_BRIEFING_CANDIDATES", "15"))
+_MAX_BRIEFING_CANDIDATES = int(os.getenv("MAX_BRIEFING_CANDIDATES", "60"))
+
+# Opt in to paid summary calls before a reader clicks.
+BRIEFING_PRELOAD = max(0, min(5, int(os.getenv("BRIEFING_PRELOAD", "0"))))

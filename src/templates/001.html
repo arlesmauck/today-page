@@ -406,15 +406,31 @@
             font-style: italic;
         }
 
+        .brief-ref {
+            background: none;
+            border: 0;
+            color: #795d3f;
+            padding: 0 0.25rem;
+            font: 600 0.75rem 'Inter', sans-serif;
+            vertical-align: super;
+            cursor: pointer;
+        }
+        .brief-ref:hover { text-decoration: underline; }
+        .brief-tag { color: #806747; margin-left: 0.6rem; }
+        .story-card { scroll-margin-top: 1rem; }
         /* News tabs */
         .tabs {
             display: flex;
-            gap: 1.5rem;
+            flex-wrap: wrap;
+            gap: 0.65rem 1.5rem;
             margin-bottom: 1.5rem;
             padding-bottom: 0.5rem;
             border-bottom: 1px solid #e8e4dc;
         }
         .tab {
+            padding: 0;
+            border: 0;
+            background: none;
             font-family: 'Inter', sans-serif;
             font-size: 0.85rem;
             color: #aaa;
@@ -490,6 +506,8 @@
             color: #a09080;
             text-decoration: none;
         }
+        .story-link + .expand-btn { margin-left: 0.9rem; }
+        .detail-source { color: #736658; font-size: 0.8rem; margin-bottom: 0.35rem; }
         .story-link:hover { color: #8b7355; text-decoration: underline; }
         .detail-error {
             color: #9b5c4c;
@@ -798,29 +816,49 @@
             {% if morning_briefing %}
             <div class="morning-briefing">
                 <p class="section-title">This Morning</p>
-                <p class="briefing-text">{{ morning_briefing }}</p>
+                <p class="briefing-text">
+                    {% for sentence in references %}
+                    {{ sentence | e }}<button class="brief-ref" type="button" data-ref="{{ loop.index }}"
+                        aria-label="Open briefing story {{ loop.index }}">{{ loop.index }}</button>
+                    {% else %}
+                    {{ morning_briefing | e }}
+                    {% endfor %}
+                </p>
             </div>
             {% endif %}
             {% if news_categories %}
             <div class="tabs">
+                {% if show_more %}
+                <button type="button" class="tab active" data-additional>Also worth reading</button>
+                {% endif %}
                 {% for cat in news_categories %}
-                <span class="tab {% if loop.first %}active{% endif %}" data-cat="{{ cat }}">{{ cat }}</span>
+                <button type="button" class="tab {% if loop.first and not show_more %}active{% endif %}"
+                        data-cat="{{ cat | e }}">{{ cat | e }}</button>
                 {% endfor %}
             </div>
             {% endif %}
 
             {% if news %}
             {% for story in news %}
-            <div class="story-card" data-category="{{ story.category }}">
-                <p class="story-source">{{ story.source }}</p>
+            {% set ref = covered.get(story.url) %}
+            <div class="story-card" data-category="{{ story.category | e }}" tabindex="-1"
+                 {% if ref %}data-brief="{{ ref }}"{% endif %}>
+                <p class="story-source">{{ story.source | e }}
+                    {% if ref %}<span class="brief-tag">In this morning’s briefing{% if references %} · {{ ref }}{% endif %}</span>{% endif %}
+                </p>
                 <p class="story-headline">{{ story.headline }}</p>
                 {% if story.selected_reason %}
                 <p class="story-reason sans">{{ story.selected_reason }}</p>
                 {% endif %}
                 <p class="story-lede">{{ story.lede }}</p>
-                {% if ai_summary_enabled and story.url %}
+                {% if story.url %}
+                <a class="story-link" href="{{ story.url | e }}" target="_blank" rel="noopener">Read original ↗</a>
+                {% endif %}
+                {% if ai_summary_enabled and story.url and not story.link_only %}
                 <button type="button" class="expand-btn"
-                    data-url="{{ story.url }}"
+                    data-url="{{ story.url | e }}"
+                    data-source="{{ story.ai_source | default('', true) | e }}"
+                    data-context="{{ story.summary_context | default('', true) | e }}"
                     data-headline="{{ story.headline | e }}"
                     data-lede="{{ story.lede | e }}"
                     data-summary-brief="{{ story.summary_brief | default('', true) | e }}"
@@ -828,19 +866,19 @@
                     aria-expanded="false"
                     onclick="fetchSummary(this)">More detail</button>
                 <div class="story-detail" hidden>
+                    <p class="detail-source sans" hidden>Based on the feed excerpt only</p>
                     <p class="detail-text"></p>
                     <p class="detail-error" role="alert" hidden></p>
                 </div>
                 {% if context_enabled %}
                 <div class="story-context" hidden>
-                    <button type="button" class="expand-btn" onclick="toggleDetail(this)">Background</button>
+                    <button type="button" class="expand-btn" onclick="fetchBackground(this)">Background</button>
                     <div class="story-detail" hidden>
                         <p class="context-text"></p>
                     </div>
                 </div>
                 {% endif %}
-                {% elif story.url %}
-                <a class="story-link" href="{{ story.url }}" target="_blank" rel="noopener">Read more ↗</a>
+
                 {% endif %}
             </div>
             {% endfor %}
@@ -1015,9 +1053,14 @@
 
         function showTab(activeTab) {
             const cat = activeTab.dataset.cat;
-            tabs.forEach(t => t.classList.toggle('active', t === activeTab));
+            tabs.forEach(t => {
+                t.classList.toggle('active', t === activeTab);
+                t.setAttribute('aria-pressed', String(t === activeTab));
+            });
             stories.forEach(s => {
-                s.style.display = s.dataset.category === cat ? '' : 'none';
+                const visible = activeTab.hasAttribute('data-additional')
+                    ? !s.dataset.brief : s.dataset.category === cat;
+                s.style.display = visible ? '' : 'none';
             });
         }
 
@@ -1026,6 +1069,22 @@
             showTab(tabs[0]);
         }
 
+        document.querySelectorAll('.brief-ref').forEach(ref => {
+            ref.addEventListener('click', () => {
+                const card = Array.from(stories).find(s => s.dataset.brief === ref.dataset.ref);
+                if (!card) return;
+                const tab = Array.from(tabs).find(t => t.dataset.cat === card.dataset.category);
+                if (!tab) return;
+                showTab(tab);
+                card.focus({preventScroll: true});
+                card.scrollIntoView({block: 'start'});
+                const detail = card.querySelector('[data-url]');
+                if (detail && !detail.disabled && !detail.hidden && detail.nextElementSibling.hidden) {
+                    fetchSummary(detail);
+                }
+            });
+        });
+
         // Toggle an already-populated detail div (used by Background button)
         function toggleDetail(btn) {
             const detail = btn.nextElementSibling;
@@ -1033,6 +1092,34 @@
             if (!btn.dataset.label) btn.dataset.label = btn.textContent;
             detail.hidden = !isHidden;
             btn.textContent = isHidden ? 'Less' : btn.dataset.label;
+        }
+
+        async function fetchBackground(btn) {
+            const summary = btn.closest('.story-card').querySelector('[data-url]');
+            const text = btn.nextElementSibling.querySelector('.context-text');
+            if (summary.dataset.context) {
+                text.textContent = summary.dataset.context;
+                toggleDetail(btn);
+                return;
+            }
+            btn.disabled = true;
+            btn.textContent = 'Loading background…';
+            try {
+                const params = new URLSearchParams({
+                    url: summary.dataset.url, headline: summary.dataset.headline, lede: summary.dataset.lede
+                });
+                const resp = await fetch(`/api/story/summarize?${params}`);
+                const data = await resp.json();
+                if (!resp.ok || !data.context) throw new Error();
+                summary.dataset.context = data.context;
+                text.textContent = data.context;
+                btn.textContent = 'Background';
+                toggleDetail(btn);
+            } catch {
+                btn.textContent = 'Background unavailable · Try later';
+            } finally {
+                btn.disabled = false;
+            }
         }
 
         function setSummaryVisibility(btn, detailDiv, visible) {
@@ -1066,14 +1153,15 @@
                 card.querySelector('.story-lede').textContent = data.brief;
             }
             detailText.textContent = detail;
+            detailDiv.querySelector('.detail-source').hidden = data.ai_source !== 'rss_lede';
 
             const errorText = getSummaryError(detailDiv);
             errorText.hidden = true;
             errorText.textContent = '';
 
             const contextWrapper = card.querySelector('.story-context');
-            if (contextWrapper && data.context) {
-                contextWrapper.querySelector('.context-text').textContent = data.context;
+            if (contextWrapper && data.ai_source === 'full_article') {
+                if (data.context) btn.dataset.context = data.context;
                 contextWrapper.hidden = false;
             }
 
@@ -1101,32 +1189,42 @@
                 renderSummary(btn, {
                     brief: btn.dataset.summaryBrief,
                     detail: btn.dataset.summaryDetail,
+                    ai_source: btn.dataset.source,
                 });
                 return;
             }
 
-            btn.textContent = 'Loading…';
+            btn.textContent = 'Summarizing…';
             btn.disabled = true;
-            detailText.textContent = 'Loading…';
+            detailText.textContent = '';
             errorText.hidden = true;
-            detailDiv.hidden = false;
-            btn.setAttribute('aria-expanded', 'true');
+            detailDiv.hidden = true;
+            btn.setAttribute('aria-expanded', 'false');
 
             const params = new URLSearchParams({
                 url: btn.dataset.url,
                 headline: btn.dataset.headline,
                 lede: btn.dataset.lede,
+                include_context: false,
             });
 
             try {
                 const resp = await fetch(`/api/story/summarize?${params}`);
                 const data = await resp.json().catch(() => ({}));
+                if (data.code === 'insufficient_text') {
+                    btn.hidden = true;
+                    detailDiv.hidden = false;
+                    errorText.textContent = data.error;
+                    errorText.hidden = false;
+                    return;
+                }
                 if (!resp.ok) {
                     throw new Error(data.error || `Summary unavailable (HTTP ${resp.status})`);
                 }
                 renderSummary(btn, data);
             } catch (e) {
                 console.error('Could not load article summary:', e);
+                detailDiv.hidden = false;
                 detailText.textContent = '';
                 errorText.textContent = e.message || 'Could not load the article summary.';
                 errorText.hidden = false;

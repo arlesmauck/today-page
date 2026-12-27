@@ -1,5 +1,6 @@
 """Fetch and cache news stories from RSS feeds."""
 import json
+from html import unescape
 import logging
 import os
 import re
@@ -11,7 +12,7 @@ import feedparser
 import httpx
 from urllib.parse import quote
 
-from src.config import DATA_DIR
+from src.config import DATA_DIR, MAX_ARTICLE_CHARS
 from src.app_settings import (
     get_feeds, get_location_name, get_stories_per_category, load_settings,
 )
@@ -20,6 +21,13 @@ logger = logging.getLogger("news")
 
 
 NEWS_FILE = DATA_DIR / "news.json"
+# Retain only this refresh's publisher text, outside the public news payload.
+_feed_text: dict[tuple[str, str], str] = {}
+
+
+def feed_article(url: str, headline: str) -> str:
+    return _feed_text.get((url, headline), "")
+
 
 # Google News topic feeds — aggregate from hundreds of publishers.
 # These are the primary broad-coverage sources, no config required.
@@ -202,7 +210,7 @@ async def _fetch_feed(client: httpx.AsyncClient, category: str, url: str) -> lis
     try:
         resp = await client.get(url, follow_redirects=True)
         resp.raise_for_status()
-        parsed = feedparser.parse(resp.text)
+        parsed = await asyncio.to_thread(feedparser.parse, resp.text)
     except Exception as e:
         logger.warning("Feed fetch failed (%s): %s", url, e)
         return []
@@ -226,7 +234,11 @@ async def _fetch_feed(client: httpx.AsyncClient, category: str, url: str) -> lis
         if len(lede) > 200:
             lede = lede[:197].rsplit(" ", 1)[0] + "…"
 
+        # Some publishers include the complete article in content:encoded.
+        body = max((unescape(_strip_html(part.get("value", "")))
+                    for part in entry.get("content", [])), key=len, default="")
         stories.append({
+            **({"_body": body[:MAX_ARTICLE_CHARS]} if len(body) >= 600 else {}),
             "source": source_name,
             "headline": headline,
             "lede": lede,
@@ -238,37 +250,47 @@ async def _fetch_feed(client: httpx.AsyncClient, category: str, url: str) -> lis
 
 
 async def refresh_news() -> list[dict]:
-    """Fetch all RSS feeds and save deduplicated stories to disk."""
+    """Fetch primary feeds, fill gaps from supplements and save unique stories."""
     feeds = _load_feeds()
-    category_stories: dict[str, list[dict]] = {}
+    per_category = get_stories_per_category() * 2
+    categories: dict[str, list[str]] = {}
+    for category, url in feeds:
+        categories.setdefault(category, []).append(url)
+    supplements = {url for _, _, url in SUPPLEMENTARY_FEEDS}
+
+    async def fetch_category(client, category, urls):
+        # Preserve feed priority. Each category can fall back independently.
+        primary = [url for url in urls if url not in supplements]
+        fallback = [url for url in urls if url in supplements]
+        kept = {}
+        for group in (primary, fallback):
+            if not group:
+                continue
+            results = await asyncio.gather(
+                *(_fetch_feed(client, category, url) for url in group),
+                return_exceptions=True,
+            )
+            for result in results:
+                if isinstance(result, Exception):
+                    logger.warning("Feed failed for %s: %s", category, result)
+                    continue
+                for story in result:
+                    if story["url"]:
+                        kept.setdefault(story["url"], story)
+                    if len(kept) >= per_category:
+                        return list(kept.values())
+        return list(kept.values())
 
     async with httpx.AsyncClient(timeout=20.0) as client:
-        results = await asyncio.gather(
-            *[_fetch_feed(client, cat, url) for cat, url in feeds],
-            return_exceptions=True,
+        groups = await asyncio.gather(
+            *(fetch_category(client, cat, urls) for cat, urls in categories.items())
         )
-
-    for (category, feed_url), result in zip(feeds, results):
-        if isinstance(result, Exception):
-            logger.warning("Feed fetch raised exception (%s): %s", feed_url, result)
-        else:
-            category_stories.setdefault(category, []).extend(result)
-
-    # Deduplicate by URL within each category, cap at STORIES_PER_CATEGORY
-    per_category = get_stories_per_category() * 2
-    all_stories: list[dict] = []
-    for category, stories in category_stories.items():
-        seen_urls: set[str] = set()
-        kept = []
-        for story in stories:
-            url = story["url"]
-            if url and url not in seen_urls:
-                seen_urls.add(url)
-                kept.append(story)
-            if len(kept) >= per_category:
-                break
-        all_stories.extend(kept)
-
+    all_stories = [story for group in groups for story in group]
+    _feed_text.clear()
+    for story in all_stories:
+        body = story.pop("_body", "")
+        if body:
+            _feed_text[(story["url"], story["headline"])] = body
     category_counts = {}
     for s in all_stories:
         category_counts[s["category"]] = category_counts.get(s["category"], 0) + 1

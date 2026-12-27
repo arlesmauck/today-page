@@ -1,15 +1,17 @@
 """AI-powered news summarization with article fetching and caching."""
 import asyncio
+import hashlib
 import json
 import logging
 import re
+import threading
 from datetime import datetime, timedelta, timezone
 
 import httpx
 
-from src.config import AI_SUMMARY_ENABLED, AI_MODEL, CONTEXT_MODEL, CONTEXT_ENABLED, CONTEXT_API_KEY, MAX_ARTICLE_CHARS, DATA_DIR
+from src.config import AI_MODEL, AI_SUMMARY_ENABLED, CONTEXT_MODEL, CONTEXT_ENABLED, CONTEXT_API_KEY, MAX_ARTICLE_CHARS, DATA_DIR
 from src.app_settings import get_context_max_per_refresh
-from src.news import NEWS_FILE
+from src.news import NEWS_FILE, feed_article
 
 
 logger = logging.getLogger("ai_summarizer")
@@ -18,6 +20,28 @@ CACHE_FILE = DATA_DIR / "news_ai_cache.json"
 CACHE_TTL_DAYS = 7
 ARTICLE_FETCH_TIMEOUT = 15.0
 MAX_CONCURRENT_LLM_CALLS = 5
+_summary_slots = asyncio.Semaphore(MAX_CONCURRENT_LLM_CALLS)
+_pending: dict[tuple, asyncio.Task] = {}
+_context_pending: dict[tuple, asyncio.Task] = {}
+_cache_lock = threading.Lock()
+_context_calls = 0
+
+
+def reset_context_budget() -> None:
+    """Start a new allowance for both clicks and batch work."""
+    global _context_calls
+    _context_calls = 0
+
+
+def _reserve_context() -> bool:
+    # Runs entirely on the server event loop, before awaiting the model.
+    global _context_calls
+    limit = get_context_max_per_refresh()
+    if limit and _context_calls >= limit:
+        return False
+    _context_calls += 1
+    return True
+
 
 SYSTEM_PROMPT = """You are a calm, neutral news editor writing for a personal daily briefing. \
 Summarize news articles at two levels of detail for a reader who wants facts and context \
@@ -105,6 +129,8 @@ def _load_cache() -> dict:
         except (KeyError, TypeError, ValueError):
             logger.debug("Skipping malformed cache entry for %s", url)
             continue
+        if entry.get("ai_source") == "rss_lede" and cached_at < datetime.now(timezone.utc) - timedelta(hours=1):
+            continue
         if cached_at > cutoff:
             pruned[url] = entry
     expired = len(raw) - len(pruned)
@@ -113,8 +139,25 @@ def _load_cache() -> dict:
     return pruned
 
 
-def _save_cache(cache: dict) -> None:
-    CACHE_FILE.write_text(json.dumps(cache, indent=2, ensure_ascii=False))
+def _merge_cache(updates: dict, *, expected_revision=None) -> None:
+    """Merge only new entries with the latest snapshot, then publish atomically."""
+    if not updates:
+        return
+    with _cache_lock:
+        cache = _load_cache()
+        if expected_revision is None:
+            cache.update(updates)
+        else:
+            for url, fields in updates.items():
+                if cache.get(url, {}).get("revision") != expected_revision:
+                    return
+                cache[url].update(fields)
+        temp = CACHE_FILE.with_suffix(".json.tmp")
+        try:
+            temp.write_text(json.dumps(cache, ensure_ascii=False))
+            temp.replace(CACHE_FILE)
+        finally:
+            temp.unlink(missing_ok=True)
 
 
 def _cached_summary(entry: dict) -> dict | None:
@@ -134,6 +177,37 @@ def _cached_summary(entry: dict) -> dict | None:
     }
 
 
+def _revision(url, headline, lede, prompts):
+    inputs = [headline, lede, feed_article(url, headline), AI_MODEL, MAX_ARTICLE_CHARS, prompts["summary_prompt"]]
+    return hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
+
+
+def _context_revision(prompts):
+    return hashlib.sha256(json.dumps([CONTEXT_MODEL, prompts["context_prompt"]]).encode()).hexdigest()
+
+
+def prepare_cards(stories):
+    """Embed valid cached detail in the static page for instant expansion."""
+    cache = _load_cache()
+    prompts = _load_prompts()
+    for story in stories:
+        url = story.get("url", "")
+        headline = story.get("headline", "")
+        lede = story.get("lede", "")
+        entry = cache.get(url, {})
+        for key in ("summary_brief", "summary_detail", "summary_context"):
+            story.pop(key, None)
+        cached = _cached_summary(entry)
+        if cached and entry.get("revision") == _revision(url, headline, lede, prompts):
+            story.update(summary_brief=cached["brief"], summary_detail=cached["detail"],
+                         ai_source=entry.get("ai_source"))
+            if entry.get("context_revision") == _context_revision(prompts):
+                story["summary_context"] = entry.get("summary_context")
+        elif (url.startswith("https://news.google.com/rss/articles/") and not feed_article(url, headline)
+              and len(lede) <= len(headline) + 50):
+            story["link_only"] = True
+
+
 async def _fetch_article_text(
     client: httpx.AsyncClient, url: str
 ) -> tuple[str | None, bool]:
@@ -144,7 +218,7 @@ async def _fetch_article_text(
     try:
         resp = await client.get(url, follow_redirects=True, timeout=ARTICLE_FETCH_TIMEOUT)
         resp.raise_for_status()
-        text = trafilatura.extract(resp.text)
+        text = await asyncio.to_thread(trafilatura.extract, resp.text)
         if text:
             logger.debug("Article fetched: %d chars from %s", len(text), url)
             return text[:MAX_ARTICLE_CHARS], True
@@ -213,14 +287,16 @@ async def _summarize_one(
     http_client: httpx.AsyncClient,
     story: dict,
     cache: dict,
-    context_budget: list[int] | None = None,
+    *,
+    include_context: bool = True,
 ) -> dict:
     """Enrich a single story with AI summaries. Reads/writes cache in-place."""
     url = story.get("url", "")
     headline = story.get("headline", "")
 
-    # Cache hit — apply and return immediately
-    if url and url in cache:
+    prompts = _load_prompts()
+    revision = _revision(url, headline, story.get("lede", ""), prompts)
+    if url and cache.get(url, {}).get("revision") == revision:
         logger.debug("Cache hit: %r", headline[:60])
         cached = _cached_summary(cache[url])
         if cached:
@@ -239,7 +315,11 @@ async def _summarize_one(
     logger.debug("Cache miss — fetching article: %r", headline[:60])
 
     # Fetch full article text
-    article_text, accessible = await _fetch_article_text(http_client, url)
+    article_text = feed_article(url, headline)
+    if article_text:
+        accessible = True
+    else:
+        article_text, accessible = await _fetch_article_text(http_client, url)
     ai_source = "full_article" if article_text else "rss_lede"
     input_text = article_text or story.get("lede", story.get("headline", ""))
 
@@ -247,7 +327,7 @@ async def _summarize_one(
     has_content = input_text and len(input_text) > len(headline) + 50
     if not has_content:
         logger.debug("No article content — keeping story without AI summary: %r", headline[:60])
-        return {**story, "accessible": accessible}
+        return {**story, "accessible": accessible, "error": "insufficient_text"}
 
     if not article_text:
         logger.debug("Using RSS lede as LLM input for: %r", headline[:60])
@@ -263,10 +343,8 @@ async def _summarize_one(
     # Skip for lede-only stories (article not accessible) — lower value, not worth the cost.
     # Skip if the per-refresh context budget is exhausted.
     context: str | None = None
-    if CONTEXT_ENABLED and ai_source == "full_article":
-        if context_budget is None or context_budget[0] > 0:
-            if context_budget is not None:
-                context_budget[0] -= 1
+    if include_context and CONTEXT_ENABLED and ai_source == "full_article":
+        if _reserve_context():
             context = await _call_context_llm(headline)
         else:
             logger.debug("Context budget exhausted — skipping for %r", headline[:60])
@@ -278,10 +356,12 @@ async def _summarize_one(
             "summary_detail": detail,
             "accessible": accessible,
             "ai_source": ai_source,
+            "revision": revision,
             "cached_at": datetime.now(timezone.utc).isoformat(),
         }
         if context:
             cache[url]["summary_context"] = context
+            cache[url]["context_revision"] = _context_revision(prompts)
 
     enriched = {**story, "summary_brief": brief, "accessible": accessible, "ai_source": ai_source}
     if detail:
@@ -300,33 +380,12 @@ async def enrich_stories_with_ai(stories: list[dict]) -> list[dict]:
     if not AI_SUMMARY_ENABLED or not stories:
         return stories
 
-    cache = _load_cache()
-    cache_hits = sum(1 for s in stories if s.get("url") in cache)
-    new_count = len(stories) - cache_hits
-    context_max = get_context_max_per_refresh()
-    context_note = (
-        f", up to {context_max} context calls (model: {CONTEXT_MODEL})"
-        if CONTEXT_ENABLED and new_count > 0 and context_max > 0
-        else f", context calls: unlimited (model: {CONTEXT_MODEL})"
-        if CONTEXT_ENABLED and new_count > 0
-        else ""
-    )
-    logger.info(
-        "Enriching %d stories — %d cached, %d need LLM calls (model: %s%s)",
-        len(stories), cache_hits, new_count, AI_MODEL, context_note,
-    )
-
-    # Shared context budget — limits expensive context LLM calls per refresh cycle.
-    # None = no cap. A cap of 0 means no cap (unlimited).
-    context_budget: list[int] | None = (
-        [context_max] if CONTEXT_ENABLED and context_max > 0 else None
-    )
-
-    semaphore = asyncio.Semaphore(MAX_CONCURRENT_LLM_CALLS)
+    cache = await asyncio.to_thread(_load_cache)
+    original_cache = cache.copy()
 
     async def _with_limit(http_client, story, cache):
-        async with semaphore:
-            return await _summarize_one(http_client, story, cache, context_budget)
+        async with _summary_slots:
+            return await _summarize_one(http_client, story, cache)
 
     async with httpx.AsyncClient(
         timeout=ARTICLE_FETCH_TIMEOUT,
@@ -355,23 +414,14 @@ async def enrich_stories_with_ai(stories: list[dict]) -> list[dict]:
             enriched_stories.append(result)
 
     with_ai = sum(1 for s in enriched_stories if s.get("summary_brief"))
-    with_context = sum(1 for s in enriched_stories if s.get("summary_context"))
-    context_calls_made = (
-        (context_max - context_budget[0]) if context_budget is not None else
-        with_context - sum(1 for s in stories if s.get("url") in cache and cache[s.get("url", "")].get("summary_context"))
-    )
-    context_log = f", {with_context} with background context ({context_calls_made} new calls)" if CONTEXT_ENABLED else ""
-    logger.info(
-        "Enrichment complete — %d stories (%d with AI summaries, %d without%s), %d errors",
-        len(enriched_stories), with_ai, len(enriched_stories) - with_ai, context_log, failed,
-    )
-
-    _save_cache(cache)
+    logger.info("Enrichment complete: %d/%d summarized, %d errors", with_ai, len(stories), failed)
+    updates = {url: entry for url, entry in cache.items() if entry is not original_cache.get(url)}
+    await asyncio.to_thread(_merge_cache, updates)
     NEWS_FILE.write_text(json.dumps(enriched_stories, indent=2, ensure_ascii=False))
     return enriched_stories
 
 
-async def summarize_on_demand(url: str, headline: str, lede: str) -> dict:
+async def summarize_on_demand(url: str, headline: str, lede: str, *, include_context=True) -> dict:
     """
     Fetch and summarize a single story on demand (called when user clicks a button).
     Cache-first: returns cached result immediately if available.
@@ -380,21 +430,51 @@ async def summarize_on_demand(url: str, headline: str, lede: str) -> dict:
     if not AI_SUMMARY_ENABLED:
         return {}
 
-    cache = _load_cache()
+    prompts = _load_prompts()
+    key = (url, _revision(url, headline, lede, prompts))
+    task = _pending.get(key)
+    if task is None:
+        task = asyncio.create_task(_get_summary(url, headline, lede))
+        _pending[key] = task
+        task.add_done_callback(lambda _: _pending.pop(key, None))
+    result = await asyncio.shield(task)
+    if (include_context and CONTEXT_ENABLED and result.get("ai_source") == "full_article"
+            and not result.get("context")):
+        context_key = (*key, _context_revision(prompts))
+        task = _context_pending.get(context_key)
+        if task is None:
+            task = asyncio.create_task(_add_context(context_key, headline))
+            _context_pending[context_key] = task
+            task.add_done_callback(lambda _: _context_pending.pop(context_key, None))
+        context = await asyncio.shield(task)
+        if context:
+            return {**result, "context": context}
+    return result
 
-    # Cache hit — return immediately at no cost
-    if url and url in cache:
-        cached = _cached_summary(cache[url])
+
+async def _add_context(key, headline):
+    url, revision, context_revision = key
+    async with _summary_slots:
+        if not _reserve_context():
+            return None
+        context = await _call_context_llm(headline)
+    if context:
+        await asyncio.to_thread(_merge_cache, {
+            url: {"summary_context": context, "context_revision": context_revision}
+        }, expected_revision=revision)
+    return context
+
+
+async def _get_summary(url: str, headline: str, lede: str) -> dict:
+    cache = await asyncio.to_thread(_load_cache)
+    prompts = _load_prompts()
+    entry = cache.get(url, {})
+    if entry.get("revision") == _revision(url, headline, lede, prompts):
+        cached = _cached_summary(entry)
         if cached:
-            logger.debug("On-demand cache hit: %r", headline[:60])
-            return {
-                "brief": cached["brief"],
-                "detail": cached["detail"],
-                "accessible": cached["accessible"],
-                "ai_source": cached["ai_source"],
-                **({"context": cached["context"]} if cached.get("context") else {}),
-            }
-        logger.debug("Ignoring incomplete on-demand cache entry: %r", headline[:60])
+            if not cached.get("context") or entry.get("context_revision") != _context_revision(prompts):
+                cached.pop("context", None)
+            return cached
 
     logger.info("On-demand summarize: %r", headline[:60])
 
@@ -403,15 +483,16 @@ async def summarize_on_demand(url: str, headline: str, lede: str) -> dict:
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.5",
     }
-    async with httpx.AsyncClient(timeout=ARTICLE_FETCH_TIMEOUT, headers=HEADERS) as client:
+    async with _summary_slots, httpx.AsyncClient(timeout=ARTICLE_FETCH_TIMEOUT, headers=HEADERS) as client:
         story = {"url": url, "headline": headline, "lede": lede}
-        enriched = await _summarize_one(client, story, cache)
+        enriched = await _summarize_one(client, story, cache, include_context=False)
 
-    _save_cache(cache)
+    if url and enriched.get("summary_detail"):
+        await asyncio.to_thread(_merge_cache, {url: cache[url]})
 
     # Remap internal keys to the on-demand API shape
     if not enriched.get("summary_brief") or not enriched.get("summary_detail"):
-        return {"accessible": enriched.get("accessible"), "ai_source": enriched.get("ai_source")}
+        return {"accessible": enriched.get("accessible"), "error": enriched.get("error", "model_failed")}
 
     result = {
         "brief": enriched["summary_brief"],

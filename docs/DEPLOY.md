@@ -198,7 +198,9 @@ You should see your dashboard with live Denver weather.
 
 ## Updating
 
-When you push new code to GitHub, a new Docker image is built automatically.
+After pushing to `main`, open [Build and Push Docker Image](https://github.com/arlesmauck/today-page/actions/workflows/docker.yml) in GitHub Actions. Select **Run workflow**, choose **main**, and start the run. From the repository root you can also run `gh workflow run docker.yml --ref main`.
+
+Wait for the run to succeed before updating TrueNAS. This publishes `ghcr.io/arlesmauck/today-page:latest`. Ordinary branch pushes skip the build. Version tags matching `v*` also trigger publication, and pull requests build without publishing.
 
 ### Update via TrueNAS UI:
 

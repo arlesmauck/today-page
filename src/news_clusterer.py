@@ -1,11 +1,12 @@
 """Story clustering — detect duplicate-coverage events and synthesize a merged lede."""
+import asyncio
 import hashlib
 import json
 import logging
 import re
 from datetime import datetime, timezone
 
-from src.config import AI_SUMMARY_ENABLED, DATA_DIR
+from src.config import AI_MODEL, AI_SUMMARY_ENABLED, DATA_DIR
 from src.app_settings import get_cluster_threshold
 from src.news import NEWS_FILE, load_news
 
@@ -56,8 +57,9 @@ def _is_gnews(url: str) -> bool:
 
 
 def _cluster_hash(stories: list[dict]) -> str:
-    urls = sorted(s.get("url", "") for s in stories)
-    return hashlib.sha256(json.dumps(urls).encode()).hexdigest()[:16]
+    fields = ("url", "source", "headline", "lede")
+    items = sorted(tuple(s.get(k) or "" for k in fields) for s in stories)
+    return hashlib.sha256(json.dumps([AI_MODEL, SYNTHESIS_SYSTEM_PROMPT, items]).encode()).hexdigest()[:16]
 
 
 def _load_cache() -> dict:
@@ -182,22 +184,26 @@ async def cluster_news() -> int:
         by_category.setdefault(cat, []).append(story)
 
     cache = _load_cache()
-    final_stories: list[dict] = []
-    total_merged = 0
+    groups = []
 
     for cat, cat_stories in by_category.items():
         clusters = _detect_clusters(cat_stories)
         multi = [c for c in clusters if len(c) > 1]
         logger.debug("Category %r: %d stories → %d clusters (%d multi-source)", cat, len(cat_stories), len(clusters), len(multi))
 
-        for cluster in clusters:
-            if len(cluster) == 1:
-                final_stories.append(cluster[0])
-            else:
-                merged = await _synthesize_cluster(cluster, cache)
-                final_stories.append(merged)
-                total_merged += len(cluster) - 1
+        groups.extend(clusters)
 
+    slots = asyncio.Semaphore(3)
+
+    async def merge(cluster):
+        if len(cluster) == 1:
+            return cluster[0]
+        async with slots:
+            return await _synthesize_cluster(cluster, cache)
+
+    # gather preserves category and story order regardless of provider latency.
+    final_stories = await asyncio.gather(*(merge(group) for group in groups))
+    total_merged = len(stories) - len(final_stories)
     _save_cache(cache)
     NEWS_FILE.write_text(json.dumps(final_stories, indent=2, ensure_ascii=False))
     logger.info("Clustering: %d stories merged into clusters", total_merged)
