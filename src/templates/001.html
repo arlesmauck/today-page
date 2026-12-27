@@ -444,6 +444,35 @@
             border-bottom-color: #2d2d2d;
         }
 
+        .view-toggle {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            margin-left: auto;
+            padding-bottom: 0.5rem;
+            font: 0.8rem 'Inter', sans-serif;
+            color: #655d55;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .view-toggle input { accent-color: #806747; }
+        .source-list { margin: 0.35rem 0 0.65rem; font: 0.8rem 'Inter', sans-serif; }
+        .source-list summary {
+            cursor: pointer;
+            width: fit-content;
+            padding: 0.2rem 0.55rem;
+            color: #705b44;
+            background: #eee8de;
+            border-radius: 1rem;
+        }
+        .source-list a { display: inline-block; margin: 0.5rem 0.8rem 0 0; color: #705b44; }
+        .headlines-only .story-card { padding: 0.85rem 0; }
+        .headlines-only .story-card > :not(.story-headline):not(.story-lede) { display: none; }
+        .headlines-only .story-headline { font-size: 1.1rem; margin-bottom: 0.2rem; }
+        .headlines-only .story-lede { font-size: 0.92rem; }
+        .story-headline a { color: inherit; text-decoration: none; }
+        .story-context .detail-error { margin-top: 0.5rem; }
+
         /* Story cards */
         .story-card {
             padding: 1.5rem 0;
@@ -835,6 +864,7 @@
                 <button type="button" class="tab {% if loop.first and not show_more %}active{% endif %}"
                         data-cat="{{ cat | e }}">{{ cat | e }}</button>
                 {% endfor %}
+                <label class="view-toggle"><input type="checkbox" id="headlines-only"> Headlines only</label>
             </div>
             {% endif %}
 
@@ -846,12 +876,23 @@
                 <p class="story-source">{{ story.source | e }}
                     {% if ref %}<span class="brief-tag">In this morning’s briefing{% if references %} · {{ ref }}{% endif %}</span>{% endif %}
                 </p>
-                <p class="story-headline">{{ story.headline }}</p>
-                {% if story.selected_reason %}
-                <p class="story-reason sans">{{ story.selected_reason }}</p>
+                {% if story.publishers and story.publishers | length > 1 %}
+                <details class="source-list">
+                    <summary>{{ story.publishers | length }} sources</summary>
+                    {% for publisher in story.publishers %}
+                    {% if publisher.url.startswith(('http://', 'https://')) %}
+                    <a href="{{ publisher.url | e }}" target="_blank" rel="noopener">{{ publisher.name | e }} ↗</a>
+                    {% else %}<span>{{ publisher.name | e }}</span>{% endif %}
+                    {% endfor %}
+                </details>
                 {% endif %}
-                <p class="story-lede">{{ story.lede }}</p>
-                {% if story.url %}
+                <p class="story-headline">{% if story.url and story.url.startswith(('https://', 'http://')) %}<a
+                    href="{{ story.url | e }}" target="_blank" rel="noopener">{{ story.headline | e }}</a>{% else %}{{ story.headline | e }}{% endif %}</p>
+                {% if story.selected_reason %}
+                <p class="story-reason sans">{{ story.selected_reason | e }}</p>
+                {% endif %}
+                <p class="story-lede">{{ (story.summary_brief or story.lede) | e }}</p>
+                {% if story.url and story.url.startswith(('http://', 'https://')) %}
                 <a class="story-link" href="{{ story.url | e }}" target="_blank" rel="noopener">Read original ↗</a>
                 {% endif %}
                 {% if ai_summary_enabled and story.url and not story.link_only %}
@@ -872,10 +913,11 @@
                 </div>
                 {% if context_enabled %}
                 <div class="story-context" hidden>
-                    <button type="button" class="expand-btn" onclick="fetchBackground(this)">Background</button>
+                    <button type="button" class="expand-btn" aria-expanded="false" onclick="fetchBackground(this)">Background</button>
                     <div class="story-detail" hidden>
                         <p class="context-text"></p>
                     </div>
+                    <p class="detail-error" role="status" hidden></p>
                 </div>
                 {% endif %}
 
@@ -972,7 +1014,8 @@
             <button type="button" class="add-row-btn" onclick="addCategoryRow()">+ Add category</button>
             <p class="settings-hint">The tabs on your news page, top to bottom. Renaming a category renames
             its feeds; removing one removes its feeds and any matching background news feed.
-            A &ldquo;Local&rdquo; tab is generated from your location name while it exists here.</p>
+            Local uses your location name. Denver uses Denverite and The Colorado Sun first.
+            Adding your own Local feed replaces automatic coverage.</p>
 
             <div class="settings-section">News feeds</div>
             <div id="feed-rows"></div>
@@ -1047,6 +1090,21 @@
     </div>
 
     <script>
+        const compactToggle = document.getElementById('headlines-only');
+        function applyNewsView() {
+            document.documentElement.classList.toggle('headlines-only', compactToggle.checked);
+        }
+        if (compactToggle) {
+            try { compactToggle.checked = localStorage.getItem('today.headlinesOnly') === '1'; }
+            catch { /* Private browsing may block storage. */ }
+            applyNewsView();
+            compactToggle.addEventListener('change', () => {
+                applyNewsView();
+                try { localStorage.setItem('today.headlinesOnly', compactToggle.checked ? '1' : '0'); }
+                catch { /* Retain the current view for this page. */ }
+            });
+        }
+
         // Tab switching for news
         const tabs = document.querySelectorAll('.tab');
         const stories = document.querySelectorAll('.story-card');
@@ -1076,6 +1134,11 @@
                 const tab = Array.from(tabs).find(t => t.dataset.cat === card.dataset.category);
                 if (!tab) return;
                 showTab(tab);
+                if (compactToggle?.checked) {
+                    // Reveal the requested detail without overwriting the saved preference.
+                    compactToggle.checked = false;
+                    applyNewsView();
+                }
                 card.focus({preventScroll: true});
                 card.scrollIntoView({block: 'start'});
                 const detail = card.querySelector('[data-url]');
@@ -1091,12 +1154,15 @@
             const isHidden = detail.hidden;
             if (!btn.dataset.label) btn.dataset.label = btn.textContent;
             detail.hidden = !isHidden;
+            btn.setAttribute('aria-expanded', String(isHidden));
             btn.textContent = isHidden ? 'Less' : btn.dataset.label;
         }
 
         async function fetchBackground(btn) {
             const summary = btn.closest('.story-card').querySelector('[data-url]');
             const text = btn.nextElementSibling.querySelector('.context-text');
+            const status = btn.parentElement.querySelector('.detail-error');
+            status.hidden = true;
             if (summary.dataset.context) {
                 text.textContent = summary.dataset.context;
                 toggleDetail(btn);
@@ -1110,13 +1176,21 @@
                 });
                 const resp = await fetch(`/api/story/summarize?${params}`);
                 const data = await resp.json();
+                if (data.context_status === 'limit_reached') {
+                    status.textContent = 'Background limit reached. Try again after the next refresh.';
+                    status.hidden = false;
+                    btn.textContent = 'Background';
+                    return;
+                }
                 if (!resp.ok || !data.context) throw new Error();
                 summary.dataset.context = data.context;
                 text.textContent = data.context;
                 btn.textContent = 'Background';
                 toggleDetail(btn);
             } catch {
-                btn.textContent = 'Background unavailable · Try later';
+                btn.textContent = 'Retry background';
+                status.textContent = 'Background is unavailable right now.';
+                status.hidden = false;
             } finally {
                 btn.disabled = false;
             }

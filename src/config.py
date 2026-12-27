@@ -59,13 +59,14 @@ def get_category_quality(category: str) -> str:
 
 # Optional second model for per-story background context (e.g. Perplexity sonar with web search)
 CONTEXT_MODEL = os.getenv("CONTEXT_MODEL", "")
-CONTEXT_ENABLED = bool(CONTEXT_MODEL and (AI_API_KEY or CONTEXT_MODEL.startswith("ollama/")))
 # Max context LLM calls per enrichment cycle. Caps cost when many new stories arrive at once.
 # Set to 0 to disable the cap (call context for every new story).
 CONTEXT_MAX_PER_REFRESH = int(os.getenv("CONTEXT_MAX_PER_REFRESH", "10"))
 # API key for the context model — may differ from AI_API_KEY
 # (e.g. Perplexity sonar uses a separate key from the main summarizer)
-CONTEXT_API_KEY = os.getenv("CONTEXT_API_KEY", AI_API_KEY)
+CONTEXT_API_KEY = os.getenv("CONTEXT_API_KEY") or AI_API_KEY
+CONTEXT_ENABLED = bool(AI_SUMMARY_ENABLED and CONTEXT_MODEL and
+                       (CONTEXT_API_KEY or CONTEXT_MODEL.startswith("ollama/")))
 
 # ---- Tuning constants (overridable via env vars) ----
 STORIES_PER_CATEGORY = int(os.getenv("STORIES_PER_CATEGORY", "6"))

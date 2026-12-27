@@ -1,6 +1,7 @@
 """Fetch and cache news stories from RSS feeds."""
 import json
 from html import unescape
+from itertools import zip_longest
 import logging
 import os
 import re
@@ -188,12 +189,18 @@ def _load_feeds() -> list[tuple[str, str]]:
     supplementary Google News topic feeds. The auto Local and supplementary
     feeds only load for categories in effective_categories().
     """
-    feeds = _direct_feeds()
+    feeds = _direct_feeds().copy()
     categories = set(effective_categories())
 
     # Auto-add Local tab from Google News search if configured and not already covered
     location = get_location_name()
     if location and "Local" in categories and not any(cat == "Local" for cat, _ in feeds):
+        # Direct publisher URLs and RSS article bodies work with More detail.
+        if re.fullmatch(r"denver(?:,?\s+(?:co|colorado))?", location.strip(), re.I):
+            feeds.extend([
+                ("Local", "https://denverite.com/feed/"),
+                ("Local", "https://coloradosun.com/feed/"),
+            ])
         feeds.append(("Local", _auto_local_url(location)))
         logger.debug("Auto-added Local feed for %r via Google News search", location)
 
@@ -231,6 +238,11 @@ async def _fetch_feed(client: httpx.AsyncClient, category: str, url: str) -> lis
             headline = headline[: -len(f" - {source_name}")].strip()
 
         lede = _strip_html(entry.get("summary", entry.get("description", "")))
+        if url.startswith("https://news.google.com/"):
+            # Google often returns just the headline and publisher as the description.
+            normalized = " ".join(unescape(lede).split())
+            if normalized in (headline, f"{headline} {source_name}", f"{headline} - {source_name}"):
+                lede = ""
         if len(lede) > 200:
             lede = lede[:197].rsplit(" ", 1)[0] + "…"
 
@@ -258,6 +270,9 @@ async def refresh_news() -> list[dict]:
         categories.setdefault(category, []).append(url)
     supplements = {url for _, _, url in SUPPLEMENTARY_FEEDS}
 
+    if get_location_name():
+        supplements.add(_auto_local_url(get_location_name()))
+
     async def fetch_category(client, category, urls):
         # Preserve feed priority. Each category can fall back independently.
         primary = [url for url in urls if url not in supplements]
@@ -270,12 +285,16 @@ async def refresh_news() -> list[dict]:
                 *(_fetch_feed(client, category, url) for url in group),
                 return_exceptions=True,
             )
+            batches = []
             for result in results:
                 if isinstance(result, Exception):
                     logger.warning("Feed failed for %s: %s", category, result)
                     continue
-                for story in result:
-                    if story["url"]:
+                batches.append(result)
+            # Give every configured publisher a chance before applying the cap.
+            for row in zip_longest(*batches):
+                for story in row:
+                    if story and story["url"]:
                         kept.setdefault(story["url"], story)
                     if len(kept) >= per_category:
                         return list(kept.values())

@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 
 from src.llm import call_llm
-from src import ai_summarizer as ai, builder, morning_briefer as briefing, news, scheduler, server
+from src import ai_summarizer as ai, builder, morning_briefer as briefing, news, news_clusterer, scheduler, server
 
 
 def story(cat, i):
@@ -151,6 +151,66 @@ class ReliabilityTests(IsolatedAsyncioTestCase):
             await ai.summarize_on_demand(**dict(params, lede="Correction"), include_context=False)
             self.assertEqual(model.await_count, 2)
             self.assertNotIn('data-summary-detail="Detailed answer"', builder.build_page())
+
+    async def test_local_publishers_and_search_fallback(self):
+        location = "Denver, CO"
+        with (
+            patch.object(news, "get_location_name", return_value=location),
+            patch.object(news, "effective_categories", return_value=["Local"]) as categories,
+            patch.object(news, "_direct_feeds", return_value=[]) as direct,
+            patch.object(news, "get_stories_per_category", return_value=2),
+            patch.dict(news._feed_text, clear=True),
+            patch.object(news, "_fetch_feed") as fetch,
+        ):
+            feeds = news._load_feeds()
+            self.assertEqual(len(feeds), 3)
+            self.assertEqual(feeds[-1], ("Local", news._auto_local_url(location)))
+            fetch.side_effect = [[story("Local", i) for i in range(4)], [story("Local", 5)]]
+            result = await news.refresh_news()
+            self.assertEqual([s["headline"] for s in result], ["Local 0", "Local 5", "Local 1", "Local 2"])
+            self.assertEqual(fetch.await_count, 2)
+            fetch.side_effect = [[], [], [story("Local", 6)]]
+            self.assertEqual(await news.refresh_news(), [story("Local", 6)])
+            categories.return_value = []
+            self.assertEqual(news._load_feeds(), [])
+            categories.return_value = ["Local"]
+            direct.return_value = [("Local", "https://example.org/feed")]
+            self.assertEqual(news._load_feeds(), direct.return_value)
+
+    async def test_distinct_source_links_survive_cache_and_model_failure(self):
+        cluster = [dict(story("World", i), source=name)
+                   for i, name in enumerate(["Denverite", " DENVERITE ", "The Colorado Sun"])]
+        cache = {}
+        with patch("src.llm.call_llm", side_effect=["Combined", RuntimeError("offline")]) as model:
+            first = await news_clusterer._synthesize_cluster(cluster, cache)
+            cached = await news_clusterer._synthesize_cluster(cluster, cache)
+            fallback = await news_clusterer._synthesize_cluster(cluster, {})
+            self.assertEqual(model.await_count, 2)
+        for result in (first, cached, fallback):
+            self.assertEqual([p["name"] for p in result["publishers"]], ["Denverite", "The Colorado Sun"])
+        news.NEWS_FILE.write_text(json.dumps([first, story("World", 8)]))
+        page = builder.build_page()
+        self.assertEqual(page.count("<summary>2 sources</summary>"), 1)
+        self.assertIn('href="https://example.org/World/2"', page)
+        self.assertIn('id="headlines-only"', page)
+
+    async def test_background_brief_and_limit_feedback(self):
+        with (
+            patch.object(ai, "CONTEXT_ENABLED", True),
+            patch.object(ai, "get_context_max_per_refresh", return_value=1),
+            patch.object(ai, "_fetch_article_text", return_value=("Full story " * 50, True)),
+            patch.object(ai, "_call_llm", return_value=("Article summary", "Details")),
+            patch("src.llm.call_llm", return_value="Background") as model,
+        ):
+            first = await ai.summarize_on_demand("one", "Headline", "")
+            self.assertEqual(first["context"], "Background")
+            self.assertIn("Article summary", model.await_args.args[1])
+            second = await ai.summarize_on_demand("two", "Headline", "")
+            self.assertEqual(second["context_status"], "limit_reached")
+            self.assertEqual(second["detail"], "Details")
+            cached = await ai.summarize_on_demand("one", "Headline", "")
+            self.assertEqual(cached["context"], "Background")
+            model.assert_awaited_once()
 
     async def test_unusable_local_source_and_excerpt(self):
         local = story("Local", 1)

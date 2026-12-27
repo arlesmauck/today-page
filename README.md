@@ -70,13 +70,15 @@ AI_MODEL=ollama/llama3.2                           # local; AI_API_BASE for remo
 
 **Summaries** — More detail uses substantial publisher text from the current RSS refresh when available, otherwise it fetches the article. Excerpt-only summaries are labeled and expire after an hour. Article summaries last up to seven days. A changed headline, excerpt, feed body, model or summary prompt invalidates the entry. Matching details are embedded at page build time.
 
-**Local coverage** — thin Google News redirects show a source link. For Denver, try adding `https://denverite.com/feed/` or `https://coloradosun.com/feed/` under Local in Settings. Configuring a Local publisher replaces the automatic location search.
+**Local coverage** — Denver automatically uses Denverite and The Colorado Sun, with Google News filling gaps. Other locations use a Google News search for the configured location. Adding your own Local feeds replaces the automatic sources. Multiple feeds in one category take turns filling the candidate list. Thin Google News redirects keep a source link.
+
+**Reading controls** — expand a source count to open individual publishers on a clustered story. Headlines only keeps linked headlines and briefs visible, and saves the preference in this browser. Opening a numbered briefing reference temporarily returns to the detailed view.
 
 **Morning briefing** — candidates rotate across categories. The default prompt ranks up to five stories by impact alone, even if all come from World. If selection fails, the briefing is omitted until the next refresh. Numbered references open the corresponding cards when the writer returns valid story numbers. Also worth reading shows the remaining stories. All cards stay in their categories. A briefing expires when the local day, candidate inputs, model or briefing prompts change.
 
 **Optional preloading** — set `BRIEFING_PRELOAD=2` in the server environment to prepare the first two eligible briefing articles after each refresh. The default is 0. The maximum is 5. Cache misses can incur AI charges even if nobody opens the story. Preloading runs after publication and shares work with reader clicks.
 
-**Background context** — the page waits until you click Background to request the optional second model. Point `CONTEXT_MODEL` at something with built-in web search for best results, e.g. `openrouter/perplexity/sonar`:
+**Background context** — after expanding a full-article summary, click Background to request a primer from the optional second model. The model receives the headline and article brief. The page distinguishes an exhausted call allowance from a failed request. Point `CONTEXT_MODEL` at something with built-in web search for best results, e.g. `openrouter/perplexity/sonar`:
 
 ```bash
 CONTEXT_MODEL=openrouter/perplexity/sonar

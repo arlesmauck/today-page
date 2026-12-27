@@ -4,16 +4,14 @@ Features and capabilities planned for future releases, in rough priority order.
 
 ---
 
-## Phase 2 — Quick Wins
+## Phase 2 — Implemented
 
-Low implementation effort, high day-to-day value. Target after the current AI news digest is stable.
-
-| Feature | Description |
-|---------|-------------|
-| **Local news** | Add a "Local" tab automatically using the configured `LOCATION_NAME` as a Google News search query. No extra config needed. |
-| **Source count badge** | Show "4 sources" on cards where multiple publishers covered the same story, as a signal of significance. |
-| **Headlines-only mode** | A compact toggle that collapses all story cards to just the headline and brief — for busy mornings. CSS + 1 line of JS. |
-| **Background context** | A third expandable section per story: "What do I need to know?" — a one-paragraph primer on the broader topic. Fold into the existing Claude prompt at minimal extra cost. |
+| Feature | Current behavior |
+|---------|------------------|
+| **Local news** | Automatic location search, direct Denver coverage and configurable publisher feeds. |
+| **Source count badge** | Expand a multi-publisher cluster to open distinct sources. |
+| **Headlines-only mode** | Compact linked headlines and briefs with a per-browser preference. |
+| **Background context** | Optional on-demand primers for full articles with caching and a shared allowance per refresh. |
 
 ---
 

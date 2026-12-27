@@ -110,22 +110,19 @@ def _pick_representative(cluster: list[dict]) -> dict:
 async def _synthesize_cluster(cluster: list[dict], cache: dict) -> dict:
     """
     For a multi-story cluster, call LLM to synthesize a merged lede.
-    Cache-first: same cluster URLs → return cached synthesis.
-    On failure, return the representative story unchanged.
+    Keep distinct publisher links even on a cache hit or synthesis failure.
     """
     cluster_key = _cluster_hash(cluster)
     rep = _pick_representative(cluster)
+    publishers = {}
+    for story in [rep, *cluster]:
+        name = " ".join(story.get("source", "").split())
+        if name:
+            publishers.setdefault(name.casefold(), {"name": name, "url": story.get("url", "")})
+    rep = {**rep, "publishers": list(publishers.values())}
 
-    # Cache hit
     if cluster_key in cache:
-        cached = cache[cluster_key]
-        sources = " · ".join(s["source"] for s in cluster)
-        return {
-            **rep,
-            "lede": cached["lede"],
-            "source": sources,
-            "synthesized": True,
-        }
+        return {**rep, "lede": cache[cluster_key]["lede"], "synthesized": True}
 
     # Build user message
     lines = []
@@ -154,13 +151,7 @@ async def _synthesize_cluster(cluster: list[dict], cache: dict) -> dict:
         "synthesized_at": datetime.now(timezone.utc).isoformat(),
     }
 
-    sources = " · ".join(s["source"] for s in cluster)
-    return {
-        **rep,
-        "lede": synthesized_lede,
-        "source": sources,
-        "synthesized": True,
-    }
+    return {**rep, "lede": synthesized_lede, "synthesized": True}
 
 
 async def cluster_news() -> int:

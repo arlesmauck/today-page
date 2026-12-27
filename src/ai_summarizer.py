@@ -183,7 +183,7 @@ def _revision(url, headline, lede, prompts):
 
 
 def _context_revision(prompts):
-    return hashlib.sha256(json.dumps([CONTEXT_MODEL, prompts["context_prompt"]]).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([2, CONTEXT_MODEL, prompts["context_prompt"]]).encode()).hexdigest()
 
 
 def prepare_cards(stories):
@@ -265,13 +265,13 @@ async def _call_llm(headline: str, article_text: str) -> tuple[str, str] | None:
         return None
 
 
-async def _call_context_llm(headline: str) -> str | None:
+async def _call_context_llm(headline: str, brief: str = "") -> str | None:
     """Call CONTEXT_MODEL (e.g. Perplexity sonar) for web-searched background on a headline."""
     from src.llm import call_llm
     try:
         text = await call_llm(
             _load_prompts()["context_prompt"],
-            f"News headline: {headline}",
+            f"News headline: {headline}\nArticle brief for disambiguation: {brief}",
             model=CONTEXT_MODEL,
             max_tokens=4096,
             retry_truncated=False,  # Respect the per-refresh background call cap.
@@ -308,7 +308,7 @@ async def _summarize_one(
                 "accessible": cached["accessible"],
                 "ai_source": cached["ai_source"],
             }
-            if cached.get("context"):
+            if cached.get("context") and cache[url].get("context_revision") == _context_revision(prompts):
                 enriched["summary_context"] = cached["context"]
             return enriched
         logger.debug("Ignoring incomplete cache entry: %r", headline[:60])
@@ -346,7 +346,7 @@ async def _summarize_one(
     context: str | None = None
     if include_context and CONTEXT_ENABLED and ai_source == "full_article":
         if _reserve_context():
-            context = await _call_context_llm(headline)
+            context = await _call_context_llm(headline, brief)
         else:
             logger.debug("Context budget exhausted — skipping for %r", headline[:60])
 
@@ -444,26 +444,28 @@ async def summarize_on_demand(url: str, headline: str, lede: str, *, include_con
         context_key = (*key, _context_revision(prompts))
         task = _context_pending.get(context_key)
         if task is None:
-            task = asyncio.create_task(_add_context(context_key, headline))
+            task = asyncio.create_task(_add_context(context_key, headline, result["brief"]))
             _context_pending[context_key] = task
             task.add_done_callback(lambda _: _context_pending.pop(context_key, None))
-        context = await asyncio.shield(task)
+        context, status = await asyncio.shield(task)
+        if status:
+            return {**result, "context_status": status}
         if context:
             return {**result, "context": context}
     return result
 
 
-async def _add_context(key, headline):
+async def _add_context(key, headline, brief):
     url, revision, context_revision = key
     async with _summary_slots:
         if not _reserve_context():
-            return None
-        context = await _call_context_llm(headline)
+            return None, "limit_reached"
+        context = await _call_context_llm(headline, brief)
     if context:
         await asyncio.to_thread(_merge_cache, {
             url: {"summary_context": context, "context_revision": context_revision}
         }, expected_revision=revision)
-    return context
+    return context, None if context else "unavailable"
 
 
 async def _get_summary(url: str, headline: str, lede: str) -> dict:
