@@ -418,6 +418,22 @@
         .brief-ref:hover { text-decoration: underline; }
         .brief-tag { color: #806747; margin-left: 0.6rem; }
         .story-card { scroll-margin-top: 1rem; }
+        .calendar-news {
+            margin-bottom: 1.5rem;
+            padding: 1rem 1.25rem;
+            background: #fff;
+            border-left: 3px solid #a78a64;
+            overflow-wrap: anywhere;
+        }
+        .calendar-pick + .calendar-pick {
+            margin-top: 0.75rem;
+            padding-top: 0.75rem;
+            border-top: 1px solid #e8e4dc;
+        }
+        .calendar-pick p { font: 500 0.78rem/1.5 'Inter', sans-serif; color: #795d3f; }
+        .calendar-pick a { color: inherit; text-decoration: none; line-height: 1.35; }
+        .calendar-pick a:hover { text-decoration: underline; }
+        .calendar-pick span { color: #655d55; font: 0.75rem 'Inter', sans-serif; }
         /* News tabs */
         .tabs {
             display: flex;
@@ -801,7 +817,7 @@
             {% for event in events_today %}
             <div class="event">
                 <span class="event-time">{{ event.time }}</span>
-                <span class="event-title">{{ event.summary }}</span>
+                <span class="event-title">{{ event.summary | e }}</span>
             </div>
             {% endfor %}
             {% if not events_today %}
@@ -814,7 +830,7 @@
                 {% for event in events_tomorrow %}
                 <div class="event">
                     <span class="event-time">{{ event.time }}</span>
-                    <span class="event-title">{{ event.summary }}</span>
+                    <span class="event-title">{{ event.summary | e }}</span>
                 </div>
                 {% endfor %}
             </div>
@@ -831,7 +847,7 @@
                     {% else %}
                     <span class="event-time empty-label">—</span>
                     {% endif %}
-                    <span class="event-title">{{ event.summary }}</span>
+                    <span class="event-title">{{ event.summary | e }}</span>
                 </div>
                 {% endfor %}
                 {% endfor %}
@@ -854,6 +870,18 @@
                     {% endfor %}
                 </p>
             </div>
+            {% endif %}
+            {% if calendar_picks %}
+            <section class="calendar-news" aria-labelledby="calendar-news-title">
+                <h2 class="section-title" id="calendar-news-title">In the news for your calendar</h2>
+                {% for pick in calendar_picks %}
+                <div class="calendar-pick">
+                    <p>{{ pick.day | e }} · {{ pick.event | e }}</p>
+                    <a href="{{ pick.story.url | e }}" target="_blank" rel="noopener noreferrer">{{ pick.story.headline | e }}</a>
+                    {% if pick.story.source %}<span>· {{ pick.story.source | e }}</span>{% endif %}
+                </div>
+                {% endfor %}
+            </section>
             {% endif %}
             {% if news_categories %}
             <div class="tabs">

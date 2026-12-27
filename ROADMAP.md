@@ -35,7 +35,7 @@ Complex features that require storing state across refresh cycles.
 | **Developing story tracking** | Flag stories that have been updated since the last refresh. Show a subtle "updated" indicator and optionally surface what changed. Requires storing story history in `data/`. |
 | **Weekly digest** | On Sundays, generate a narrative summary of the week's most significant stories. Requires a multi-day story archive. |
 | **Topic following** | Let users specify topics of interest (e.g., "AI regulation", "housing policy"). Surface stories matching those topics regardless of which feed category they fall into. Requires semantic matching. |
-| **Calendar-aware news** | Surface news stories relevant to upcoming calendar events. If a trip to Chicago is on the calendar, show Chicago news. If a healthcare board meeting is coming up, flag relevant policy stories. |
+| **Calendar-aware news** (implemented) | Surface news stories relevant to upcoming calendar events. If a trip to Chicago is on the calendar, show Chicago news. If a healthcare board meeting is coming up, flag relevant policy stories. |
 
 ---
 
@@ -43,4 +43,4 @@ Complex features that require storing state across refresh cycles.
 
 - Features in Phase 2 are explicitly designed to be additive and non-breaking — they can be added in any order.
 - Story clustering (Phase 3) is a prerequisite for the prose briefing to be maximally useful, since the briefing should reflect de-duplicated events.
-- Calendar-aware news (Phase 4) requires the calendar and news data pipelines to share a common context layer, which is a meaningful architectural change.
+- Calendar-aware news matches cached events and stories locally when the dashboard is built.

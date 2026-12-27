@@ -9,6 +9,7 @@ Design: [Calm Editorial sketch](./sketches/001-calm-editorial/) (the repo root `
 - **Weather** — current conditions, daily high, wind, and humidity via [Open-Meteo](https://open-meteo.com) (free, no API key, works anywhere in the world)
 - **Calendar** — pulls from any iCal feed (Google Calendar, Apple Calendar, Outlook). Shows today, tomorrow, and the next 7 days
 - **News** — headlines from configurable RSS feeds, organized into tabs by category. With an AI key configured, stories are curated, deduplicated, and summarized; a prose morning briefing opens the page (see [AI News Pipeline](#ai-news-pipeline))
+- **Calendar-aware news** — highlights up to three stories from your configured feeds for events today through the next seven days, including stories set aside by curation. Matching runs locally on event titles and locations, headlines and short summaries. It uses shared keywords and a small set of related policy topics, so coverage depends on your feeds. No calendar data is sent to news or AI services.
 - **Tasks** — a small to-do list for the day, persisted to disk, with automatic cleanup
 - **Settings panel** — every user-facing setting is editable live in the app (⚙ at the bottom of the page). No restarts, no `.env` editing after the initial setup
 - **Auto-refresh** — a background scheduler refetches everything on a configurable interval and rebuilds the page as static HTML; the browser reloads itself to pick it up

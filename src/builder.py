@@ -13,6 +13,7 @@ from src.app_settings import (
 )
 from src.fetcher import load_weather
 from src.calendar import load_calendar
+from src.calendar_news import calendar_picks
 from src.news import load_news, news_categories
 
 
@@ -123,14 +124,16 @@ def build_page() -> str:
     news = load_news()
     categories = news_categories()
 
-    # Load unselected story count for curation badge
-    unselected_count = 0
+    # Include stories set aside by curation in calendar matching.
+    unselected = []
     curation_enabled = get_news_curation_enabled()
     if curation_enabled:
         from src.news_curator import UNSELECTED_STORIES_FILE
         if UNSELECTED_STORIES_FILE.exists():
             try:
-                unselected_count = len(json.loads(UNSELECTED_STORIES_FILE.read_text()))
+                cached = json.loads(UNSELECTED_STORIES_FILE.read_text())
+                if isinstance(cached, list):
+                    unselected = [s for s in cached if isinstance(s, dict)]
             except (json.JSONDecodeError, OSError):
                 pass
 
@@ -178,7 +181,8 @@ def build_page() -> str:
         ai_summary_enabled=AI_SUMMARY_ENABLED,
         context_enabled=CONTEXT_ENABLED,
         curation_enabled=curation_enabled,
-        unselected_count=unselected_count,
+        unselected_count=len(unselected),
+        calendar_picks=calendar_picks(cal, news + unselected, now),
         morning_briefing=morning_briefing,
         references=references,
         covered=covered,
