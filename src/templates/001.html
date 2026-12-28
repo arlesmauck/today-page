@@ -6,6 +6,9 @@
     <title>{{ title }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Crimson+Text:ital,wght@0,400;0,600;1,400&family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+    {% if theme.illustrated %}
+    <link href="{{ theme.fonts_url | e }}" rel="stylesheet">
+    {% endif %}
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         :root { font-size: 17px; }
@@ -773,22 +776,64 @@
             font-style: italic;
             letter-spacing: 0.01em;
         }
+        /* Theme picker */
+        .theme-options {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+            gap: 0.75rem;
+        }
+        .theme-option { position: relative; cursor: pointer; }
+        .theme-option input {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            opacity: 0;
+        }
+        .theme-swatch {
+            display: block;
+            height: 4.5rem;
+            border: 1px solid #d0ccc4;
+            border-radius: 6px;
+        }
+        .theme-name {
+            display: block;
+            margin-top: 0.35rem;
+            font: 0.8rem 'Inter', sans-serif;
+            color: #4a4540;
+        }
+        .theme-option input:checked ~ .theme-swatch { box-shadow: 0 0 0 2px #f7f5f0, 0 0 0 4px #2d2d2d; }
+        .theme-option input:checked ~ .theme-name { font-weight: 500; color: #2d2d2d; }
+        .theme-option input:focus-visible ~ .theme-swatch { outline: 2px solid #806747; outline-offset: 5px; }
+        .theme-swatch-paper { background: linear-gradient(#fff, #fff) 50% 62% / 62% 42% no-repeat, #f7f5f0; }
+        .theme-swatch-daybreak { background: radial-gradient(circle at 60% 58%, #fff3cf 9px, #ffdf9e55 10px 18px, transparent 19px), linear-gradient(#43306f, #e2607d 45%, #ffc885 74%, #2a1539 75%); }
+        .theme-swatch-windowsill { background: linear-gradient(#fbfffd, #fbfffd) 50% 0 / 5px 80% no-repeat, linear-gradient(#3f9fe0, #e2f6f4 60%, #5da862 61%) 50% 0 / 56% 80% no-repeat, linear-gradient(#a9cfc6 80%, #fbfffd 81% 88%, #a9cfc6 89%); }
+        .theme-swatch-lighthouse { background: linear-gradient(#e63c2f 25%, #fff 25% 50%, #e63c2f 50% 75%, #fff 75%) 72% 24% / 11px 52% no-repeat, linear-gradient(#2d9bd6, #e6f8ee 66%, #2ea5ba 67% 80%, #0b4c74 81%); }
+        .theme-swatch-rooftops { background: linear-gradient(#ffd98c, #ffd98c) 26% 84% / 15% 36% no-repeat, linear-gradient(#ffd98c, #ffd98c) 74% 84% / 15% 36% no-repeat, linear-gradient(#3b2f78, #d9587f 38%, #c97a77 39% 45%, #4d2140 46%); }
+        .theme-swatch-canyon { background: linear-gradient(90deg, #f59a5c 58%, #bb4f33 58%) 66% 44% / 30% 46% no-repeat, linear-gradient(#148fc4, #e3f5e6 62%, #e79550 63% 76%, #b04a26 77%); }
     </style>
+    {% if theme.illustrated %}
+    <link href="/static/themes.css?v={{ theme.assets_version }}" rel="stylesheet">
+    {% endif %}
 </head>
-<body>
+<body{% if theme.illustrated %} class="themed" data-theme="{{ theme.id }}" data-phase="{{ theme.phase }}"
+    data-sunrise="{{ theme.sunrise }}" data-sunset="{{ theme.sunset }}" data-timezone="{{ timezone_name | e }}"{% endif %}>
     <div class="page">
+        {% if theme.illustrated %}<div class="theme-ground" aria-hidden="true"></div>{% endif %}
         <!-- Masthead -->
         <header>
+            {% if theme.illustrated %}<div class="scene" aria-hidden="true"></div>{% endif %}
             <p class="date-line">{{ date_str }}</p>
             <h1>{{ greeting }}</h1>
             <div class="masthead-rule"></div>
         </header>
 
         <div class="content-layout">
+        {% if theme.illustrated %}<div class="theme-light" aria-hidden="true"></div>{% endif %}
         <div class="left-col">
         <!-- Weather -->
-        <section class="card">
+        <section class="card weather-card">
             <p class="section-title">{{ location }}</p>
+            <div class="weather-now">
             <div class="weather-row">
                 <span class="weather-temp">{{ weather.temp_f|round|int }}°</span>
                 <span class="weather-desc">{{ weather.description }}</span>
@@ -797,6 +842,7 @@
                 {% if weather.temp_high is not none %}<span>H: {{ weather.temp_high }}°</span>{% endif %}
                 <span>Wind {{ weather.wind_speed_mph|round|int }} mph</span>
                 <span>Humidity {{ weather.humidity }}%</span>
+            </div>
             </div>
             {% if forecast %}
             <div class="forecast-row">
@@ -857,7 +903,7 @@
         </div><!-- /.left-col -->
 
         <!-- News -->
-        <section>
+        <section class="news">
             {% if morning_briefing %}
             <div class="morning-briefing">
                 <p class="section-title">This Morning</p>
@@ -956,7 +1002,7 @@
             <p class="empty-msg" style="padding:1rem 0;">No news available.</p>
             {% endif %}
             {% if unselected_count %}
-            <p class="sans" style="font-size:0.72rem;color:#bbb;margin-top:1.25rem;text-align:right;letter-spacing:0.03em;">
+            <p class="sans set-aside" style="font-size:0.72rem;color:#bbb;margin-top:1.25rem;text-align:right;letter-spacing:0.03em;">
                 {{ unselected_count }} {{ "story" if unselected_count == 1 else "stories" }} set aside
             </p>
             {% endif %}
@@ -1010,6 +1056,19 @@
                 <label>Page title</label>
                 <input type="text" id="set-page-title">
             </div>
+
+            <div class="settings-section">Appearance</div>
+            <div class="theme-options" role="radiogroup" aria-label="Theme">
+                {% for id, option in themes.items() %}
+                <label class="theme-option">
+                    <input type="radio" name="theme" value="{{ id }}"{% if id == theme.id %} checked{% endif %}>
+                    <span class="theme-swatch theme-swatch-{{ id }}"></span>
+                    <span class="theme-name">{{ option.name }}</span>
+                </label>
+                {% endfor %}
+            </div>
+            <p class="settings-hint">Morning Paper is the original design. The others are illustrated scenes that
+            change from dawn to night with the sunrise and sunset at your location.</p>
 
             <div class="settings-section">Location</div>
             <div class="settings-field">
@@ -1117,6 +1176,9 @@
         </div>
     </div>
 
+    {% if theme.illustrated %}
+    <script src="/static/themes.js?v={{ theme.assets_version }}"></script>
+    {% endif %}
     <script>
         const compactToggle = document.getElementById('headlines-only');
         function applyNewsView() {
@@ -1650,6 +1712,11 @@
             return el ? el.value.trim() : '';
         }
 
+        function selectTheme(id) {
+            const option = document.querySelector('input[name="theme"][value="' + CSS.escape(id || 'paper') + '"]');
+            if (option) option.checked = true;
+        }
+
         // ── Dynamic rows (calendars, feeds, quality gates) ───────────────────
 
         function makeRemoveButton(row, onRemove) {
@@ -1872,6 +1939,7 @@
 
                 setIfPresent('set-user-name', settings.user_name);
                 setIfPresent('set-page-title', settings.page_title);
+                selectTheme(settings.theme);
                 setIfPresent('set-location-name', settings.location_name);
                 setIfPresent('set-latitude', settings.latitude);
                 setIfPresent('set-longitude', settings.longitude);
@@ -1913,6 +1981,7 @@
             const d = (_settingsData && _settingsData.env_defaults) || {};
             setIfPresent('set-user-name', d.user_name);
             setIfPresent('set-page-title', d.page_title);
+            selectTheme(d.theme);
             setIfPresent('set-location-name', d.location_name);
             setIfPresent('set-latitude', d.latitude);
             setIfPresent('set-longitude', d.longitude);
@@ -1950,6 +2019,7 @@
             const body = {
                 user_name: fieldVal('set-user-name'),
                 page_title: fieldVal('set-page-title'),
+                theme: document.querySelector('input[name="theme"]:checked')?.value,
                 location_name: fieldVal('set-location-name'),
                 latitude: fieldVal('set-latitude'),
                 longitude: fieldVal('set-longitude'),

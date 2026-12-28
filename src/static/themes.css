@@ -1,0 +1,384 @@
+/* Illustrated page themes. Loaded only when a theme other than "paper" is chosen;
+ * the original design lives entirely in templates/001.html.
+ *
+ * Every theme sets the same variables:
+ *   --bg page, --surface cards, --ink text, --mute secondary text, --accent,
+ *   --onacc text on accent, --line rules, --hc greeting color,
+ *   --head/--shead/--body/--ui fonts, --shw headline weight,
+ *   --s1..--s3 sky, --sun, --halo, --sx/--sy sun position, --stars opacity.
+ * The remaining variables color that theme's own artwork (static/themes.js).
+ * The unqualified block is dawn; day, dusk and night override it. */
+
+/* ── Shared look ─────────────────────────────────────────────────────────── */
+body.themed { padding: 0; color: var(--ink); background: var(--bg); font-family: var(--body); }
+.themed .page { position: relative; max-width: none; overflow: clip; }
+.themed .masthead-rule { display: none; }
+.themed :is(.card, .task-panel, .calendar-news) { background: var(--surface); color: var(--ink); border: 0; box-shadow: none; }
+.themed .section-title { font: 600 1rem var(--ui); letter-spacing: 0; text-transform: none; color: var(--ink); }
+.themed :is(.weather-desc, .weather-meta, .forecast-day-name, .forecast-desc, .story-source, .story-lede,
+    .story-reason, .story-link, .expand-btn, .detail-source, .empty-msg, .task-count, .task-empty, .task-edit,
+    .view-toggle, .tab, .settings-btn) { color: var(--mute); font-family: var(--ui); }
+.themed .calendar-pick span,
+.themed footer p,
+.themed footer .tagline { color: var(--mute); font-family: var(--ui); }
+.themed .set-aside { color: var(--mute) !important; } /* inline color in the template */
+.themed :is(.briefing-text, .event-title, .forecast-temp, .story-headline, .story-detail, .task-text) { color: var(--ink); }
+.themed :is(.event-time, .brief-tag, .brief-ref, .detail-error, .task-status) { color: var(--accent); font-family: var(--ui); }
+.themed .calendar-pick p { color: var(--accent); font-family: var(--ui); }
+.themed :is(.event, .task-item, .story-card, .story-detail, .tabs, .morning-briefing, .lookahead, .forecast-row) { border-color: var(--line); }
+.themed .calendar-pick + .calendar-pick { border-color: var(--line); }
+.themed .tomorrow .lookahead-title { border-color: var(--line) !important; } /* inline border in the template */
+.themed :is(a, button, input, summary, .story-card):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.themed .task-item input:focus-visible + .task-checkbox { outline-color: var(--accent); }
+
+/* Weather and calendar */
+.themed .weather-temp { font-family: var(--head); font-size: 5rem; font-weight: 300; }
+.themed .forecast-day { min-width: 0; }
+.themed .forecast-temp { font-family: var(--ui); font-weight: 600; }
+.themed .forecast-day-name { font-size: 0.82rem; letter-spacing: 0; text-transform: none; }
+.themed .forecast-desc { font-size: 0.74rem; hyphens: auto; overflow-wrap: anywhere; }
+.themed .event { padding: 0.55rem 0; }
+.themed .event:has(+ :is(.tomorrow, .lookahead)) { border-bottom: 0; }
+.themed .event-title { min-width: 0; font-family: var(--ui); font-size: 1rem; overflow-wrap: anywhere; }
+
+/* News */
+.themed .briefing-text { font: 400 1.18rem/1.5 var(--body); }
+.themed .morning-briefing { margin-bottom: 1.1rem; padding-bottom: 1.1rem; }
+.themed .morning-briefing .section-title { margin-bottom: 0.5rem; }
+.themed .calendar-news { margin-bottom: 1.1rem; padding: 0.9rem 1.15rem; }
+.themed .calendar-news .section-title { margin-bottom: 0.4rem; }
+.themed .tabs { margin-bottom: 0; padding-bottom: 0; }
+.themed .tab { font-size: 0.95rem; border-bottom: 3px solid transparent; }
+.themed .tab.active { color: var(--ink); border-bottom-color: var(--accent); }
+.themed .view-toggle input { accent-color: var(--accent); }
+.themed .story-card { padding: 1.15rem 0; }
+.themed .story-card:hover { background: none; }
+.themed .story-source { font-size: 0.82rem; letter-spacing: 0; text-transform: none; }
+.themed .story-headline { font: var(--shw) 1.4rem/1.2 var(--shead, var(--head)); overflow-wrap: anywhere; }
+.themed :is(.story-headline, .story-link, .expand-btn):hover { color: var(--accent); }
+.themed .source-list summary { color: var(--ink); background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.themed .source-list a { color: var(--ink); }
+
+/* Tasks */
+.themed .task-text { font-family: var(--ui); font-size: 0.92rem; }
+.themed .task-item input:checked ~ .task-text { color: var(--mute); }
+.themed .task-checkbox { border: 2px solid var(--mute); }
+.themed .task-item input:checked + .task-checkbox { background: var(--accent); border-color: var(--accent); }
+.themed .task-item input:checked + .task-checkbox::after { left: 0.2rem; top: 0.04rem; border-color: var(--onacc); border-width: 0 2px 2px 0; }
+.themed .task-input { color: var(--ink); background: var(--field, transparent); border: 1px solid var(--line); font-family: var(--ui); font-size: 0.92rem; }
+.themed .task-input::placeholder { color: var(--mute); opacity: 1; }
+.themed :is(.task-add, .task-save) { color: var(--onacc); background: var(--accent); border-color: var(--accent); }
+.themed :is(.task-add, .task-save):hover { filter: brightness(1.1); }
+.themed .task-cancel { color: var(--ink); background: transparent; border-color: var(--line); }
+.themed :is(.task-edit, .task-cancel):hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 14%, transparent); }
+
+/* Footer. The settings panel keeps its own light design on every theme. */
+.themed footer { margin-top: 1.5rem; padding: 2rem 1rem; border: 0; }
+.themed footer p { font-size: 0.85rem; }
+.themed .settings-btn { min-width: 44px; min-height: 44px; font-size: 1.3rem; }
+.themed .settings-btn:hover { color: var(--ink); }
+.themed .settings-backdrop { color: #2d2d2d; background: #f7f5f0; }
+
+/* ── Layout, narrow first ────────────────────────────────────────────────── */
+/* A slim banner, then the news, then weather, calendar and tasks. */
+.themed header { position: relative; z-index: 1; height: clamp(210px, 36vw, 360px); margin: 0; padding: 0; border: 0;
+    overflow: hidden; text-align: left; color: var(--hc); }
+.themed .date-line { position: relative; z-index: 1; margin: 0 0 0.1rem; padding: 16px clamp(16px, 4vw, 40px) 0;
+    font: 500 0.9rem var(--ui); letter-spacing: 0; text-transform: none; color: inherit; }
+.themed h1 { position: relative; z-index: 1; padding: 0 clamp(16px, 4vw, 40px); font-family: var(--head);
+    font-size: clamp(1.6rem, 4.5vw, 2.7rem); line-height: 1.02; color: inherit; text-wrap: balance; overflow-wrap: break-word; }
+.scene { position: absolute; inset: 0; }
+.scene svg { display: block; width: 100%; height: 100%; }
+.theme-ground { position: absolute; inset: 0; pointer-events: none; }
+.theme-ground svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.theme-light { position: absolute; z-index: -1; pointer-events: none; }
+
+.themed .content-layout { position: relative; z-index: 2; grid-template-columns: minmax(0, 1fr); gap: 1.5rem;
+    padding: 1.25rem clamp(16px, 3vw, 44px) 0; }
+.themed .content-layout > * { min-width: 0; }
+.themed .news { order: -1; }
+.themed .left-col .card { padding: 1.2rem 1.4rem; }
+.themed .left-col .card:last-child { margin-bottom: 0; }
+.themed .right-col { grid-column: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 1rem; align-items: start; }
+.themed .right-col .task-panel { margin-bottom: 0; }
+@media (max-width: 999px), (max-height: 820px) { .gulls { display: none; } } /* they would cross the greeting */
+@media (max-width: 560px) {
+    .themed .event { gap: 0.9rem; }
+    .themed .view-toggle { margin-left: 0; }
+}
+
+@media (max-width: 480px) { .themed h1 { max-width: 10em; } } /* keeps the greeting clear of the sun and moon */
+
+/* The scene becomes a side panel that stays put, so news starts at the top. */
+@media (min-width: 1000px) { /* same breakpoint as static/themes.js */
+    .themed .page { display: grid; grid-template-columns: clamp(350px, 29vw, 600px) minmax(0, 1fr); align-items: start; }
+    .themed header { grid-row: 1 / 3; position: sticky; top: 0; display: flex; flex-direction: column;
+        height: 100vh; min-height: 560px; background: var(--panel-bg, var(--bg)); container-type: inline-size; }
+    .themed header :is(.date-line, h1) { order: -1; padding-inline: 7cqi; }
+    .themed .date-line { margin-bottom: 0.25rem; padding-top: clamp(20px, 6cqi, 34px); font-size: 1rem; }
+    .themed h1 { font-size: clamp(2rem, min(10.8cqi, 7.6vh), 4rem); }
+    .scene { position: relative; inset: auto; flex: 1; min-height: 0; }
+    .scene svg { position: absolute; inset: 0; overflow: visible; }
+
+    .themed header .weather-card { position: relative; z-index: 1; flex: none; margin: 0 5cqi 5cqi; padding: 1rem 1.2rem; }
+    .themed header .section-title { margin-bottom: 0.3rem; }
+    .themed header .weather-temp { font-size: 3.6rem; }
+    .themed header .weather-meta { flex-wrap: wrap; gap: 0 0.9rem; margin-top: 0.3rem; font-size: 0.8rem; }
+    .themed header .forecast-row { margin: 0.7rem -0.6rem 0; padding-top: 0.6rem; gap: 0; }
+    .themed header .forecast-desc { font-size: 0.66rem; }
+
+    .themed .content-layout { gap: 1.5rem 2.2rem; padding-top: 1.5rem; }
+    .themed footer { grid-column: 2; }
+}
+@media (min-width: 1000px) and (max-height: 700px) { .themed h1 { font-size: 2rem; } }
+@container (min-width: 470px) {
+    .themed header .weather-card { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.9rem; align-items: center; padding: 1rem; }
+    .themed header .section-title { grid-column: 1 / 3; }
+    .themed header .forecast-row { margin: 0; padding: 0 0 0 0.6rem; border-top: 0; border-left: 1px solid var(--line); }
+}
+@media (min-width: 1280px) {
+    .themed .content-layout { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: auto 1fr; }
+    .themed .news { grid-column: 1; grid-row: 1 / 3; }
+    .themed .left-col { grid-column: 2; grid-row: 1; }
+    .themed .right-col { grid-column: 2; grid-row: 2; }
+    .themed .left-col .card, .themed .task-panel { padding: 1.1rem 1.2rem; }
+    .themed .left-col .section-title { margin-bottom: 0.5rem; }
+    .themed .event { gap: 1rem; }
+    .themed .event-time { min-width: 4.7rem; }
+}
+/* Very wide: stories sit two across, briefing beside calendar news. */
+@media (min-width: 1700px) {
+    .themed .news { display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); column-gap: 1.1rem; align-content: start; }
+    .themed .news > * { grid-column: 1 / -1; }
+    .themed .news > .story-card { grid-column: span 10; }
+    .themed .morning-briefing:has(+ .calendar-news) { grid-column: span 12; margin-bottom: 0.9rem; padding-bottom: 0; border: 0; }
+    .themed .morning-briefing + .calendar-news { grid-column: span 8; align-self: start; }
+}
+
+/* ── Motion ──────────────────────────────────────────────────────────────── */
+.theme-ready, .theme-ready :is(.scene *, .theme-ground *, .theme-light, .card, .task-panel, .calendar-news) {
+    transition: fill 0.9s, stop-color 0.9s, cx 0.9s, cy 0.9s, opacity 0.9s, background-color 0.9s, transform 1.1s, left 1.1s;
+}
+.steam { animation: steam 5s ease-in-out infinite alternate; }
+.beam { transform-box: view-box; transform-origin: 1010px 146px; animation: beam 16s ease-in-out infinite alternate; }
+@keyframes steam { from { transform: translateX(-4px); } to { transform: translateX(5px); } }
+@keyframes beam { from { transform: rotate(-5deg); } to { transform: rotate(7deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .themed, .themed * { animation: none !important; transition: none !important; }
+}
+
+/* ── Daybreak: mountains at sunrise ──────────────────────────────────────── */
+[data-theme=daybreak] {
+    --head:'Young Serif',Georgia,serif; --shw:400; --body:Figtree,sans-serif; --ui:Figtree,sans-serif;
+    --s1: #43306f; --s2: #e2607d; --s3: #ffc885; --sun: #fff3cf; --halo: #ffdf9e; --lit: #f59a86;
+    --shade: #8d4876; --snow: #ffe9d6; --r1: #a44f79; --r2: #6f3769; --r3: #452453; --bg: #2a1539;
+    --stars: 0; --sy: 330px; --hc: #fff; --ink: #fff1e6; --mute: #d9b7c6; --accent: #ffb277; --line: #5b3a63;
+    --onacc: #2a1539; --sx: 1010px;
+}
+[data-theme=daybreak][data-phase=day] {
+    --s1: #1c78c8; --s2: #6cc0ea; --s3: #d9f3f5; --sun: #fffbe0; --halo: #ffffff; --lit: #a9bfd6;
+    --shade: #56789c; --snow: #fff; --r1: #5c93a3; --r2: #2c6b6c; --r3: #174c49; --bg: #0c3533; --sx: 1130px;
+    --sy: 190px; --ink: #effaf4; --mute: #a9cdc3; --accent: #ffd65c; --line: #28605a; --onacc: #0c3533;
+}
+[data-theme=daybreak][data-phase=dusk] {
+    --s1: #1b1b57; --s2: #b03a72; --s3: #ff8d4d; --sun: #ffd58a; --halo: #ff9d5c; --lit: #d9597a;
+    --shade: #4c2a66; --snow: #ffb38f; --r1: #6b2c66; --r2: #40205a; --r3: #271746; --bg: #170e31;
+    --stars: .5; --sy: 380px; --mute: #c3a9d4; --line: #40306a; --accent: #ff9b63; --onacc: #170e31;
+}
+[data-theme=daybreak][data-phase=night] {
+    --s1: #050920; --s2: #14265a; --s3: #3f619b; --sun: #f3f6ff; --halo: #8fb0e6; --lit: #4a67a3;
+    --shade: #1c2f62; --snow: #c5d6f5; --r1: #1d3468; --r2: #13244f; --r3: #0c1839; --bg: #070f27;
+    --stars: 1; --sx: 1130px; --sy: 190px; --ink: #eaf0ff; --mute: #9fb1da; --line: #26386b;
+    --accent: #a9c7ff; --onacc: #070f27;
+}
+@media (min-width: 1000px) {
+    [data-theme=daybreak]:is([data-phase=day], [data-phase=night]) { --sx: 1010px; --sy: 262px; }
+}
+@media (min-width: 1000px) and (max-height: 700px) {
+    [data-theme=daybreak]:is([data-phase=day], [data-phase=night]) { --sx: 1275px; }
+}
+[data-theme=daybreak] :is(.card, .task-panel, .calendar-news) { border-radius: 22px; background: var(--r3); }
+[data-theme=daybreak] .weather-card { --ink: #1c0f2b; --mute: #2f1b3e; --line: #0003; background: linear-gradient(170deg, var(--s2), var(--s3) 130%); }
+[data-theme=daybreak]:is([data-phase=dusk], [data-phase=night]) .weather-card { --ink: #fff; --mute: #f0e6fa; --line: #fff3; background: linear-gradient(170deg, var(--s2), var(--r1)); }
+
+/* ── Windowsill: a room whose window light falls across the page ─────────── */
+[data-theme=windowsill] {
+    --head:'Hedvig Letters Serif',Georgia,serif; --shw:400; --body:'Hedvig Letters Sans',sans-serif; --ui:'Hedvig Letters Sans',sans-serif;
+    --bg: #eeb9ae; --ink: #43202f; --hc: #43202f; --mute: #6f3f4b; --accent: #9c2f3c; --onacc: #fff;
+    --line: #43202f2b; --surface: #fbdcd2; --field: #fff6; --sill: #fff1ea; --sillsh: #cf8f88;
+    --frame: #fff4ee; --framesh: #dba79f; --s1: #8fb6d8; --s2: #ffc9b0; --s3: #ffe6a8; --sun: #fffbe6;
+    --halo: #fff2b8; --sy: 300px; --h1: #a7b98f; --h2: #6d9477; --h3: #3f6a5c; --cloth: #fff6f2;
+    --cast: #ffe9b4; --castx: -6%; --skew: 48deg; --casto: .5; --lamp: 0; --stars: 0;
+}
+[data-theme=windowsill][data-phase=day] {
+    --bg: #a9cfc6; --ink: #0f3a38; --hc: #0f3a38; --mute: #2c5a56; --accent: #a3331f; --line: #0f3a382b;
+    --surface: #cfe6df; --sill: #fbfffd; --sillsh: #7dada3; --frame: #fbfffd; --framesh: #8fbcb2;
+    --s1: #3f9fe0; --s2: #9bd5f2; --s3: #e2f6f4; --sy: 90px; --h1: #a5cf7c; --h2: #5da862; --h3: #2c7a55;
+    --cast: #eefbd8; --castx: 44%; --skew: 8deg; --casto: .8;
+}
+[data-theme=windowsill][data-phase=dusk] {
+    --bg: #7d3f5b; --ink: #ffeee2; --hc: #ffeee2; --mute: #efc3bb; --accent: #ffc27d; --onacc: #4a1c36;
+    --line: #ffffff2b; --surface: #63304d; --field: #0002; --sill: #e09a84; --sillsh: #4f2340;
+    --frame: #e8a68d; --framesh: #a3576a; --s1: #4c3a86; --s2: #e8617a; --s3: #ffb066; --sun: #ffe2a0;
+    --halo: #ffb86a; --sy: 350px; --h1: #a2527a; --h2: #6d3767; --h3: #43234f; --cloth: #f7b8a0;
+    --cast: #ff9a5e; --castx: 62%; --skew: -48deg; --casto: .3; --lamp: .55;
+}
+[data-theme=windowsill][data-phase=night] {
+    --bg: #1f2c4d; --ink: #f3eee2; --hc: #f3eee2; --mute: #b4c0dc; --accent: #ffcf7d; --onacc: #1f2c4d;
+    --line: #ffffff24; --surface: #2b3a62; --field: #0002; --sill: #8492b8; --sillsh: #131c36;
+    --frame: #7f8eb6; --framesh: #4a5985; --s1: #081028; --s2: #152450; --s3: #2c4580; --sun: #f4f6ff;
+    --halo: #a9bff0; --sy: 110px; --h1: #1f3560; --h2: #16284c; --h3: #0d1a36; --cloth: #8a9ac6;
+    --cast: #9db8f5; --castx: 36%; --skew: 20deg; --casto: .13; --lamp: 1; --stars: 1;
+}
+[data-theme=windowsill] h1 { max-width: 7em; letter-spacing: -0.035em; }
+[data-theme=windowsill] .scene { inset: 12px 12px 26px 34%; }
+[data-theme=windowsill] .scene svg { overflow: visible; }
+[data-theme=windowsill] header::before { content: ''; position: absolute; inset: auto 0 0; height: 26px; background: linear-gradient(var(--sill) 62%, var(--sillsh) 62%); }
+[data-theme=windowsill] :is(.card, .task-panel, .calendar-news) { border-radius: 3px; background: color-mix(in srgb, var(--surface) 82%, transparent); }
+[data-theme=windowsill] .theme-light { top: 0; left: var(--castx); width: min(620px, 60%); height: 1000px; opacity: var(--casto);
+    transform: skewX(var(--skew)); transform-origin: 50% 0;
+    background: linear-gradient(var(--bg), var(--bg)) 50% 0 / 22px 100% no-repeat, linear-gradient(var(--bg), var(--bg)) 0 48% / 100% 26px no-repeat, var(--cast);
+    -webkit-mask: linear-gradient(#000 45%, #0000); mask: linear-gradient(#000 45%, #0000); }
+@media (max-width: 480px) {
+    [data-theme=windowsill] .scene { left: 30%; }
+    .themed[data-theme=windowsill] h1 { max-width: 46%; padding-right: 0; }
+    [data-theme=windowsill] .date-line { font-size: 0.72rem; white-space: nowrap; }
+}
+@media (min-width: 1000px) {
+    [data-theme=windowsill] h1 { max-width: none; }
+    [data-theme=windowsill] .scene { inset: auto; margin: 14px 4cqi 0; }
+    [data-theme=windowsill] header::before { display: none; }
+    [data-theme=windowsill] .scene::after { content: ''; position: absolute; top: 100%; left: -4cqi; right: -4cqi; height: 22px; background: linear-gradient(var(--sill) 62%, var(--sillsh) 62%); }
+    .themed[data-theme=windowsill] header .weather-card { margin-top: 46px; }
+}
+
+/* ── Lighthouse: the page is the sea below the headland ──────────────────── */
+[data-theme=lighthouse] {
+    --head:Federo,Optima,sans-serif; --shw:400; --body:Mulish,sans-serif; --ui:Mulish,sans-serif;
+    --s1: #8ea9c9; --s2: #d3cfdc; --s3: #ffe7b0; --sun: #fffdf0; --halo: #fff4c4; --sy: 392px;
+    --isle: #93a9bd; --w1: #a9c3c9; --w2: #76a3b0; --w3: #4a8397; --w4: #2a647c; --bg: #17485f;
+    --foam: #fff6dc; --rl: #7d7f8e; --rs: #4b5267; --grass: #7f9880; --tl: #fffaf0; --ts: #c5c3cf;
+    --red: #d94a3f; --reds: #a23140; --roof: #5b3a48; --beam: .55; --stars: 0; --hc: #1d3550; --ink: #f4fbfa;
+    --mute: #b9d5da; --accent: #ffd98a; --onacc: #17485f; --line: #ffffff26; --surface: #103a4e;
+    --field: #0000; --sx: 720px; --glit: 1;
+}
+[data-theme=lighthouse][data-phase=day] {
+    --s1: #2d9bd6; --s2: #8dd6ea; --s3: #e6f8ee; --sx: 1290px; --sy: 190px; --sun: #fffef0; --halo: #fff;
+    --isle: #7fb7c6; --w1: #5cc3cc; --w2: #2ea5ba; --w3: #1786a6; --w4: #0f6a90; --bg: #0b4c74; --foam: #fff;
+    --rl: #c9b79c; --rs: #8b7a74; --grass: #79b35c; --tl: #fff; --ts: #cddbe4; --red: #e63c2f;
+    --reds: #b3252d; --roof: #a83a30; --beam: 0; --surface: #083d60; --mute: #b5d9ea; --hc: #07304f;
+    --accent: #ffe07a; --glit: 0;
+}
+[data-theme=lighthouse][data-phase=dusk] {
+    --s1: #2b3d78; --s2: #c0688f; --s3: #ffc07a; --sy: 400px; --sun: #ffe9b0; --halo: #ffcf88;
+    --isle: #7d5583; --w1: #c97f8c; --w2: #85578a; --w3: #523f7b; --w4: #332f66; --bg: #201f4c;
+    --foam: #ffd9a6; --rl: #7a4f70; --rs: #3d2b55; --grass: #6b5577; --tl: #ffdcc4; --ts: #a5789c;
+    --red: #d1435a; --reds: #7f2a55; --roof: #3a2348; --beam: .7; --surface: #2b2a5e; --mute: #c4bfe6;
+    --hc: #fff; --accent: #ffc27f;
+}
+[data-theme=lighthouse][data-phase=night] {
+    --s1: #040c1c; --s2: #0c2440; --s3: #1d4a68; --sx: 1290px; --sy: 190px; --sun: #f2f7ff; --halo: #9fc4e6;
+    --isle: #12324c; --w1: #1c4a64; --w2: #143b54; --w3: #0f2e45; --w4: #0a2337; --bg: #071a2b;
+    --foam: #a9cfe0; --rl: #23435a; --rs: #0d2233; --grass: #1d4650; --tl: #b9cfdd; --ts: #54748c;
+    --red: #8d3545; --reds: #4b2136; --roof: #0c1c2c; --beam: 1; --stars: 1; --surface: #0d273d;
+    --mute: #9dbccd; --hc: #fff; --accent: #ffe39a; --glit: 0;
+}
+@media (min-width: 1000px) {
+    [data-theme=lighthouse]:is([data-phase=day], [data-phase=night]) { --sx: 640px; --sy: 305px; }
+}
+@media (min-width: 1000px) and (max-height: 700px) {
+    [data-theme=lighthouse]:is([data-phase=day], [data-phase=night]) { --sx: 1115px; --sy: 215px; }
+}
+[data-theme=lighthouse] :is(.card, .task-panel) { border-radius: 4px 4px 34px 4px; }
+[data-theme=lighthouse] .calendar-news { border-radius: 4px; }
+@media (max-width: 999px) { .themed[data-theme=lighthouse] header { height: clamp(210px, 39vw, 380px); } }
+@media (max-width: 480px) { .themed[data-theme=lighthouse] h1 { max-width: 6.5em; } }
+
+/* ── Rooftops: the page is a brick wall and the cards are its windows ────── */
+[data-theme=rooftops] {
+    --head:'Yeseva One',Georgia,serif; --shw:400; --body:Karla,sans-serif; --ui:Karla,sans-serif;
+    --s1: #7fb0d6; --s2: #f3c9c4; --s3: #ffdd9e; --sun: #fffbe3; --halo: #fff0b5; --sy: 380px; --b1: #d9a9b4;
+    --b2: #a8778f; --b3: #6d4a68; --b3s: #553a58; --win: #ffe3a3; --dark: #4b2c43; --wood: #8f5a45;
+    --woods: #643a38; --stone: #e9b99c; --stones: #a86f64; --bg: #7c3437; --brick: #0000001f; --stars: 0;
+    --hc: #3b2142; --ink: #fff1e4; --mute: #efc7b8; --accent: #ffd486; --onacc: #4b1d22; --line: #ffffff30;
+    --glass: #ffe7c4; --gink: #42202b; --gmute: #74484c; --gacc: #9d2f2a; --trim: #e9b99c; --sx: 760px;
+}
+[data-theme=rooftops][data-phase=day] {
+    --s1: #3a97dc; --s2: #a5daf3; --s3: #eef9f4; --sx: 1160px; --sy: 170px; --halo: #fff; --b1: #a9cddf;
+    --b2: #7199b5; --b3: #446b8a; --b3s: #33546f; --win: #d9f0fa; --dark: #2c3f55; --wood: #b87348;
+    --woods: #80492f; --stone: #f7ead4; --stones: #c2a68b; --bg: #9b3b2c; --mute: #ffd9c9; --glass: #e4f4fa;
+    --gink: #14324a; --gmute: #40607a; --gacc: #9b2f22; --trim: #f7ead4; --hc: #0f2a44;
+}
+[data-theme=rooftops][data-phase=dusk] {
+    --s1: #3b2f78; --s2: #d9587f; --s3: #ffb35e; --sy: 400px; --sun: #ffe3a0; --halo: #ffb56a; --b1: #a84e7c;
+    --b2: #6c3569; --b3: #402453; --b3s: #2f1a43; --win: #ffd27a; --dark: #24143a; --wood: #6d3a55;
+    --woods: #3f2142; --stone: #c97a77; --stones: #6d3a59; --bg: #4d2140; --mute: #e0afc0; --glass: #ffcf85;
+    --gink: #3d1733; --gmute: #6b3548; --gacc: #8f1f3f; --trim: #a55b6d; --hc: #fff; --line: #ffffff26;
+}
+[data-theme=rooftops][data-phase=night] {
+    --s1: #070a20; --s2: #1a2452; --s3: #4a4a7c; --sx: 1160px; --sy: 170px; --sun: #fbf6e6; --halo: #b5b8e6;
+    --b1: #27305f; --b2: #1b2349; --b3: #111736; --b3s: #0b1029; --win: #ffcf6e; --dark: #070a1c;
+    --wood: #2b2a4b; --woods: #161731; --stone: #4c4b73; --stones: #252647; --bg: #1b1a35; --mute: #b3b2d6;
+    --glass: #ffd98c; --gink: #2c1c2c; --gmute: #66473a; --gacc: #8c2f22; --trim: #4c4b73; --hc: #fff;
+    --stars: 1; --line: #ffffff20; --brick: #00000030;
+}
+@media (min-width: 1000px) {
+    [data-theme=rooftops]:is([data-phase=day], [data-phase=night]) { --sx: 770px; --sy: 310px; }
+}
+@media (min-width: 1000px) and (max-height: 700px) {
+    [data-theme=rooftops]:is([data-phase=day], [data-phase=night]) { --sx: 1045px; }
+}
+[data-theme=rooftops] :is(.theme-ground, header) {
+    background: repeating-linear-gradient(var(--brick) 0 2px, transparent 2px 22px), repeating-linear-gradient(90deg, var(--brick) 0 2px, transparent 2px 58px), var(--bg); }
+[data-theme=rooftops] .theme-ground { -webkit-mask: linear-gradient(90deg, #000, #0004 25% 75%, #000); mask: linear-gradient(90deg, #000, #0004 25% 75%, #000); }
+[data-theme=rooftops] :is(.card, .task-panel, .calendar-news) {
+    --ink: var(--gink); --mute: var(--gmute); --accent: var(--gacc); --onacc: #fff; --line: #0000002e;
+    position: relative; background: var(--glass); border: 9px solid var(--trim); box-shadow: inset 0 7px 0 #0000001f; }
+[data-theme=rooftops] :is(.card, .task-panel) { margin-bottom: 2.6rem; }
+[data-theme=rooftops] :is(.card, .task-panel)::after { content: ''; position: absolute; left: -16px; right: -16px; bottom: -25px; height: 16px; background: var(--trim); box-shadow: 0 7px 0 #0003; }
+.themed[data-theme=rooftops] .right-col { gap: 2.6rem; margin-bottom: 1rem; }
+.themed[data-theme=rooftops] .left-col { margin-bottom: 1rem; }
+@media (min-width: 1000px) { .themed[data-theme=rooftops] header .weather-card { margin: 1.1rem 5cqi 2.6rem; } }
+
+/* ── Canyon: the page descends through layers of rock ────────────────────── */
+[data-theme=canyon] {
+    --head:'League Gothic',Impact,sans-serif; --shead:Epilogue,sans-serif; --shw:700; --body:Epilogue,sans-serif; --ui:Epilogue,sans-serif;
+    --s1: #4fa3ad; --s2: #a9d3c0; --s3: #ffe3a6; --sun: #fffbe0; --halo: #fff3bd; --sy: 330px; --m1: #e3b19c;
+    --l: #f08a5a; --d: #a5423d; --tal: #c9603f; --tals: #8c3639; --sand: #d97a48; --cact: #2f5a4e;
+    --cactl: #5d8a66; --t1: #a8462f; --t2: #8c3530; --t3: #a04331; --t4: #742b30; --t5: #5a2230;
+    --bg: #471b2b; --stars: 0; --hc: #123f49; --ink: #fff3e2; --mute: #fbd3b8; --accent: #ffd98c;
+    --onacc: #5a2230; --line: #ffffff38; --surface: #ffdfb4; --cink: #4b1c22; --cmute: #7d4038;
+    --cacc: #a02c1f; --sx: 820px; --panel-bg: var(--t1);
+}
+[data-theme=canyon][data-phase=day] {
+    --s1: #148fc4; --s2: #6fcbdc; --s3: #e3f5e6; --sx: 1090px; --sy: 170px; --halo: #fff; --m1: #d9a58c;
+    --l: #f59a5c; --d: #bb4f33; --tal: #d9733f; --tals: #a94a32; --sand: #e79550; --cact: #2d6b45;
+    --cactl: #69a558; --t1: #b04a26; --t2: #97391f; --t3: #ab4726; --t4: #832f1f; --t5: #6b2420;
+    --bg: #54191b; --hc: #0a3242; --surface: #ffebc4;
+}
+[data-theme=canyon][data-phase=dusk] {
+    --s1: #2a2a6b; --s2: #b8497c; --s3: #ffa65a; --sy: 385px; --sun: #ffe5a5; --halo: #ffc070; --m1: #a04a78;
+    --l: #ef6249; --d: #6d2654; --tal: #a83a55; --tals: #5a2050; --sand: #7c2c52; --cact: #2a1840;
+    --cactl: #6b3060; --t1: #6d2549; --t2: #581e45; --t3: #6a2648; --t4: #48183f; --t5: #381338;
+    --bg: #290e2d; --hc: #fff; --mute: #efb9c4; --surface: #ffc79a;
+}
+[data-theme=canyon][data-phase=night] {
+    --s1: #040a1f; --s2: #122651; --s3: #345a80; --sx: 1090px; --sy: 170px; --sun: #f6f5ec; --halo: #9db9e0;
+    --m1: #26426a; --l: #4c5688; --d: #1e2550; --tal: #343e6c; --tals: #171d43; --sand: #202b55;
+    --cact: #080f29; --cactl: #33477a; --t1: #1c2650; --t2: #161f45; --t3: #1d274f; --t4: #121a3b;
+    --t5: #0e1531; --bg: #0a1026; --stars: 1; --hc: #fff; --mute: #b0bce0; --ink: #f1f3ff; --accent: #ffcf96;
+    --onacc: #0a1026; --surface: #2b3768; --cink: #f1f3ff; --cmute: #bdc8ea; --cacc: #ffcf96;
+    --line: #ffffff26;
+}
+@media (min-width: 1000px) {
+    [data-theme=canyon]:is([data-phase=day], [data-phase=night]) { --sx: 815px; --sy: 250px; }
+}
+@media (min-width: 1000px) and (max-height: 700px) {
+    [data-theme=canyon]:is([data-phase=day], [data-phase=night]) { --sx: 1340px; }
+}
+[data-theme=canyon] h1 { font-size: clamp(2.2rem, 7vw, 4rem); line-height: 0.9; }
+[data-theme=canyon] :is(.card, .task-panel, .calendar-news) { --ink: var(--cink); --mute: var(--cmute); --accent: var(--cacc); --onacc: var(--surface); }
+[data-theme=canyon] :is(.card, .task-panel) { --line: color-mix(in srgb, var(--cink) 22%, transparent);
+    clip-path: polygon(0 10px, 9% 4px, 24% 9px, 41% 0, 58% 6px, 77% 1px, 91% 8px, 100% 3px, 100% calc(100% - 6px), 86% 100%, 69% calc(100% - 7px), 47% calc(100% - 1px), 29% calc(100% - 8px), 12% calc(100% - 2px), 0 calc(100% - 9px)); }
+.themed[data-theme=canyon] :is(.left-col .card, .task-panel) { padding-block: 1.6rem; }
+@media (min-width: 1000px) { [data-theme=canyon] h1 { font-size: clamp(3rem, min(17cqi, 12vh), 6.4rem); } }

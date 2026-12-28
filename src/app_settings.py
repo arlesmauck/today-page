@@ -21,11 +21,12 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from src.config import (
-    DATA_DIR, USER_NAME, PAGE_TITLE, LOCATION_NAME,
+    DATA_DIR, USER_NAME, PAGE_TITLE, THEME, LOCATION_NAME,
     LATITUDE, LONGITUDE, TIMEZONE_NAME,
     NEWS_CURATION_ENABLED, CONTEXT_MAX_PER_REFRESH,
     STORIES_PER_CATEGORY, CLUSTER_THRESHOLD, get_category_quality,
 )
+from src.themes import DEFAULT_THEME, THEMES
 
 logger = logging.getLogger("app_settings")
 
@@ -48,6 +49,7 @@ def _env_defaults() -> dict:
         "version": SETTINGS_VERSION,
         "user_name": USER_NAME,
         "page_title": PAGE_TITLE,
+        "theme": THEME,
         "location_name": LOCATION_NAME,
         "latitude": LATITUDE,
         "longitude": LONGITUDE,
@@ -120,6 +122,12 @@ def get_user_name() -> str:
 
 def get_page_title() -> str:
     return load_settings().get("page_title") or PAGE_TITLE
+
+
+def get_theme() -> str:
+    """Configured theme id. Unknown values fall back to the original design."""
+    theme = load_settings().get("theme")
+    return theme if isinstance(theme, str) and theme in THEMES else DEFAULT_THEME
 
 
 def get_location_name() -> str:

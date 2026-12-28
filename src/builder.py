@@ -8,13 +8,14 @@ import jinja2
 
 from src.config import BASE_DIR, REFRESH_INTERVAL, AI_SUMMARY_ENABLED, CONTEXT_ENABLED
 from src.app_settings import (
-    get_location_name, get_news_curation_enabled, get_page_title,
-    get_timezone, get_timezone_name, get_user_name,
+    get_latitude, get_location_name, get_longitude, get_news_curation_enabled,
+    get_page_title, get_theme, get_timezone, get_timezone_name, get_user_name,
 )
 from src.fetcher import load_weather
 from src.calendar import load_calendar
 from src.calendar_news import calendar_picks
 from src.news import load_news, news_categories
+from src.themes import THEMES, theme_context
 
 
 TEMPLATE_DIR = BASE_DIR / "src" / "templates"
@@ -159,6 +160,8 @@ def build_page() -> str:
 
     html = template.render(
         title=get_page_title(),
+        theme=theme_context(get_theme(), now, get_latitude(), get_longitude()),
+        themes=THEMES,
         date_str=now.strftime("%A, %B %d, %Y"),
         greeting=f"{_time_of_day_greeting(now)}, {get_user_name()}",
         location=get_location_name(),

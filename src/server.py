@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from src.config import (
     BASE_DIR, AI_SUMMARY_ENABLED, CONTEXT_ENABLED,
-    LATITUDE, LONGITUDE, LOCATION_NAME, TIMEZONE_NAME, USER_NAME, PAGE_TITLE,
+    LATITUDE, LONGITUDE, LOCATION_NAME, TIMEZONE_NAME, USER_NAME, PAGE_TITLE, THEME,
     NEWS_CURATION_ENABLED, CONTEXT_MAX_PER_REFRESH, STORIES_PER_CATEGORY, CLUSTER_THRESHOLD,
 )
 from src import app_settings
@@ -23,6 +23,7 @@ from src.fetcher import load_weather, refresh_weather
 from src.calendar import effective_calendars, load_calendar
 from src.news import editable_feeds, effective_categories, load_news, news_categories
 from src.builder import write_page
+from src.themes import DEFAULT_THEME, THEMES
 from src.tasks import MAX_TASK_LENGTH, create_task, delete_task, load_tasks, update_task
 from src.scheduler import refresh_now
 
@@ -250,6 +251,7 @@ async def get_app_settings():
         "is_custom": app_settings.settings_exist(),
         "user_name": app_settings.get_user_name(),
         "page_title": app_settings.get_page_title(),
+        "theme": app_settings.get_theme(),
         "location_name": app_settings.get_location_name(),
         "latitude": app_settings.get_latitude(),
         "longitude": app_settings.get_longitude(),
@@ -273,6 +275,7 @@ async def get_app_settings():
         "env_defaults": {
             "user_name": USER_NAME,
             "page_title": PAGE_TITLE,
+            "theme": THEME if THEME in THEMES else DEFAULT_THEME,
             "location_name": LOCATION_NAME,
             "latitude": LATITUDE,
             "longitude": LONGITUDE,
@@ -319,6 +322,12 @@ def _validate_settings(body: dict) -> tuple[dict | None, str]:
 
     user_name = _text("user_name", "Your name")
     page_title = _text("page_title", "Page title")
+    # Omitted by older pages still open in a browser — keep the current theme
+    theme = body.get("theme")
+    if theme is None:
+        theme = app_settings.get_theme()
+    elif not isinstance(theme, str) or theme not in THEMES:
+        errors.append("Theme must be one of: " + ", ".join(THEMES))
     location_name = _text("location_name", "Location name")
     latitude = _float("latitude", "Latitude", -90, 90)
     longitude = _float("longitude", "Longitude", -180, 180)
@@ -456,6 +465,7 @@ def _validate_settings(body: dict) -> tuple[dict | None, str]:
         "version": SETTINGS_VERSION,
         "user_name": user_name,
         "page_title": page_title,
+        "theme": theme,
         "location_name": location_name,
         "latitude": latitude,
         "longitude": longitude,

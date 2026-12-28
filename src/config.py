@@ -20,6 +20,7 @@ LOCATION_NAME = os.getenv("LOCATION_NAME", "Denver, CO")
 # Personalization
 USER_NAME = os.getenv("USER_NAME", "Friend")
 PAGE_TITLE = os.getenv("PAGE_TITLE", "Your Morning Paper")
+THEME = os.getenv("THEME", "paper").strip().lower()  # see src/themes.py
 
 # Server
 HOST = os.getenv("HOST", "0.0.0.0")

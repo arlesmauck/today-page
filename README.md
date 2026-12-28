@@ -12,6 +12,7 @@ Design: [Calm Editorial sketch](./sketches/001-calm-editorial/) (the repo root `
 - **Calendar-aware news** — highlights up to three stories from your configured feeds for events today through the next seven days, including stories set aside by curation. Matching runs locally on event titles and locations, headlines and short summaries. It uses shared keywords and a small set of related policy topics, so coverage depends on your feeds. No calendar data is sent to news or AI services.
 - **Tasks** — a small to-do list for the day, persisted to disk, with automatic cleanup
 - **Settings panel** — every user-facing setting is editable live in the app (⚙ at the bottom of the page). No restarts, no `.env` editing after the initial setup
+- **Themes** — keep the original paper look or pick an illustrated scene (Daybreak, Windowsill, Lighthouse, Rooftops, Canyon) that changes from dawn to night with the sun at your location
 - **Auto-refresh** — a background scheduler refetches everything on a configurable interval and rebuilds the page as static HTML; the browser reloads itself to pick it up
 - **Self-hosted** — runs entirely in Docker on your own hardware. No cloud accounts, no subscriptions
 
@@ -50,7 +51,7 @@ Open `http://localhost:8787` once you see `Page rebuilt` in the logs.
 
 **4. Configure in the app**
 
-Click the ⚙ gear at the bottom of the page. Everything user-facing lives there: your name, page title, location, calendars, news feeds and categories, AI curation toggles, and tuning knobs. Settings are saved to `data/settings.json` and take effect immediately — the page rebuilds, and if the data pool changed (feeds, location, categories), a background refresh kicks off automatically. A reset button reverts everything to the env defaults.
+Click the ⚙ gear at the bottom of the page. Everything user-facing lives there: your name, page title, theme, location, calendars, news feeds and categories, AI curation toggles, and tuning knobs. Settings are saved to `data/settings.json` and take effect immediately — the page rebuilds, and if the data pool changed (feeds, location, categories), a background refresh kicks off automatically. A reset button reverts everything to the env defaults.
 
 ## AI News Pipeline
 
@@ -160,7 +161,7 @@ Most settings are managed in the ⚙ settings panel (`data/settings.json`) and a
 | `MAX_ARTICLE_CHARS` | Article text sent to the summarizer | `8000` |
 | `MAX_BRIEFING_CANDIDATES` | Stories considered for the morning briefing | `60` |
 
-Seeded defaults (change them in the settings panel instead of `.env`): `LATITUDE`, `LONGITUDE`, `LOCATION_NAME`, `TIMEZONE`, `USER_NAME`, `PAGE_TITLE`, `NEWS_FEED_*_URL`, `*_CALENDAR_URL`, `STORIES_PER_CATEGORY`, `CLUSTER_THRESHOLD`.
+Seeded defaults (change them in the settings panel instead of `.env`): `LATITUDE`, `LONGITUDE`, `LOCATION_NAME`, `TIMEZONE`, `USER_NAME`, `PAGE_TITLE`, `THEME` (`paper`, `daybreak`, `windowsill`, `lighthouse`, `rooftops`, `canyon`), `NEWS_FEED_*_URL`, `*_CALENDAR_URL`, `STORIES_PER_CATEGORY`, `CLUSTER_THRESHOLD`.
 
 ## Production (TrueNAS / Home Server)
 
@@ -225,7 +226,7 @@ Run the offline checks from the repository root with Python 3.11 or newer.
 
 ```bash
 python scripts/test_review.py
-python -m unittest scripts.test_performance scripts.test_reliability
+python -m unittest scripts.test_performance scripts.test_reliability scripts.test_themes
 ```
 
 ---
