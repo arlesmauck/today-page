@@ -9,7 +9,7 @@ Design: [Calm Editorial sketch](./sketches/001-calm-editorial/) (the repo root `
 - **Weather** — current conditions, daily high, wind, and humidity via [Open-Meteo](https://open-meteo.com) (free, no API key, works anywhere in the world)
 - **Calendar** — pulls from any iCal feed (Google Calendar, Apple Calendar, Outlook). Shows today, tomorrow, and the next 7 days
 - **News** — headlines from configurable RSS feeds, organized into tabs by category. With an AI key configured, stories are curated, deduplicated, and summarized; a prose morning briefing opens the page (see [AI News Pipeline](#ai-news-pipeline))
-- **Calendar-aware news** — highlights up to three stories from your configured feeds for events today through the next seven days, including stories set aside by curation. Matching runs locally on event titles and locations, headlines and short summaries. It uses shared keywords and a small set of related policy topics, so coverage depends on your feeds. No calendar data is sent to news or AI services.
+- **Calendar-aware news** — highlights up to three stories from your configured feeds for events today through the next seven days, including stories set aside by curation. When an event title has several keywords, at least two must match, including one in the headline. An explicit location or a related policy topic can also qualify a story. The section stays hidden when nothing qualifies. Matching runs locally and sends no calendar data to news or AI services.
 - **Tasks** — a small to-do list for the day, persisted to disk, with automatic cleanup
 - **Settings panel** — every user-facing setting is editable live in the app (⚙ at the bottom of the page). No restarts, no `.env` editing after the initial setup
 - **Themes** — keep the original paper look or pick an illustrated scene (Daybreak, Windowsill, Lighthouse, Rooftops, Canyon) that changes from dawn to night with the sun at your location
@@ -226,7 +226,7 @@ Run the offline checks from the repository root with Python 3.11 or newer.
 
 ```bash
 python scripts/test_review.py
-python -m unittest scripts.test_performance scripts.test_reliability scripts.test_themes
+python -m unittest scripts.test_calendar_news scripts.test_performance scripts.test_reliability scripts.test_themes
 ```
 
 ---

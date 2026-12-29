@@ -18,6 +18,42 @@ def story(headline, slug, lede=""):
 
 
 class CalendarNewsTests(TestCase):
+    def test_incidental_overlap_does_not_qualify_a_story(self):
+        cases = [
+            ("Christmas Break", story("What it's like to work the Christmas shift", "shift")),
+            ("Alex to work early (vein procedures)",
+             story("Eye supplement could improve cancer treatments", "study",
+                   "Early results look promising.")),
+            ("Take out recycles", story("Promise to take good care of veterans", "veterans")),
+            ("Pick up dry cleaning", story("Analysts pick stocks for a dry summer", "stocks")),
+            ("Coastal restoration workshop", story("Coastal resorts see record bookings", "travel")),
+            ("Robotics conference", {**story("City hosts dozens of events", "events"),
+                                     "summary_brief": "Sports, robotics and more."}),
+            ("Healthcare board meeting", story("Election results released", "election",
+                                               "Voters also considered Medicaid funding.")),
+        ]
+        for title, article in cases:
+            with self.subTest(title=title):
+                self.assertEqual(calendar_picks({"today": [{"summary": title}]}, [article], NOW), [])
+
+    def test_specific_matches_can_still_qualify(self):
+        cal = {"today": [{"summary": "Christmas Break"},
+                         {"summary": "Alex to work early (vein procedures)"},
+                         {"summary": "Coastal restoration workshop"}]}
+        stories = [
+            story("Schools extend Christmas break after storm", "closures"),
+            story("New guidance for vein procedures", "vein"),
+            story("Coastal grants announced", "coast", "Funds will support wetland restoration."),
+        ]
+        self.assertEqual([p["story"] for p in calendar_picks(cal, stories, NOW)], stories)
+
+    def test_location_is_independent_of_title(self):
+        cal = {"today": [{"summary": "Coastal restoration workshop", "location": "Portland, OR"},
+                         {"summary": "Robotics conference", "location": "Boston, MA"}]}
+        stories = [story("Storm warning", "storm", "Heavy rain in Portland"),
+                   story("Robotics industry expands", "robots")]
+        self.assertEqual([p["story"] for p in calendar_picks(cal, stories, NOW)], stories)
+
     def test_title_location_and_policy_ranking(self):
         cal = {
             "today": [{"summary": "Trip to Chicago", "all_day": True}],
@@ -78,5 +114,7 @@ class CalendarNewsTests(TestCase):
         self.assertIn("Tomorrow · Chicago &lt;trip&gt;", html)
         self.assertIn("Chicago &lt;rail&gt; &amp; road", html)
         self.assertEqual(html.count('class="story-card"'), 1)
+        cal["tomorrow"][0]["summary"] = "Chicago marathon"
+        self.assertNotIn('id="calendar-news-title"', builder.build_page())
         cal.clear()
         self.assertNotIn('id="calendar-news-title"', builder.build_page())

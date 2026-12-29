@@ -12,6 +12,8 @@ travel trip update visit weekly with work workshop zoom center street road
 avenue suite building main downtown airport virtual personal staff group
 into your business public special regular prep preparation follow recurring
 phone video remote link return train drive party birthday
+take taking bring pick pickup drop dropoff make send leave collect
+early late morning afternoon evening night weekend next last first every
 monday tuesday wednesday thursday friday saturday sunday today tomorrow
 national international state united states america american district local
 council directors advisory members association general
@@ -35,18 +37,30 @@ def _words(text: str) -> set[str]:
     return set(re.findall(r"[^\W\d_]+", text))
 
 
-def _score(terms, topics, headline, body):
+def _terms(words):
+    return {word for word in words if len(word) >= 4 and word not in _POLICY}
+
+
+def _score(terms, places, topics, headline, body):
     words = headline | body
     direct = terms & words
+    location = places & words
+
+    # A summary can corroborate a headline or name an explicit destination.
+    # One stray word from a longer event title is too little evidence.
+    title_match = bool(direct & headline) and (len(terms) == 1 or len(direct) >= 2)
+    place_match = bool(location) and (len(places) == 1 or len(location) >= 2)
     related = any(topic & words for topic in topics)
-    policy = bool(words & _POLICY)
-    # A passing mention of a hospital, school, etc. is rarely enough.
-    if not direct and not (related and policy):
+    related_headline = any(topic & headline for topic in topics)
+    policy_match = related and bool(words & _POLICY) and (related_headline or bool(headline & _POLICY))
+    if not (title_match or place_match or policy_match):
         return 0
-    score = 2 * len(direct) + len(direct & headline)
+
+    matches = direct | location
+    score = 2 * len(matches) + len(matches & headline)
     if related:
-        score += 1 + 2 * any(topic & headline for topic in topics)
-        if policy:
+        score += 1 + 2 * related_headline
+        if policy_match:
             score += 6
     return score
 
@@ -99,16 +113,17 @@ def calendar_picks(calendar: dict | None, stories: list[dict], now: datetime) ->
         if key in seen_events:
             continue
         seen_events.add(key)
-        words = _words(title + " " + location) - _IGNORE
-        terms = {word for word in words if len(word) >= 4 and word not in _POLICY}
+        words = _words(title) - _IGNORE
+        terms = _terms(words)
+        places = _terms(_words(location) - _IGNORE)
         topics = [topic for topic in _TOPICS if topic & words]
-        if not terms and not topics:
+        if not terms and not places and not topics:
             continue
         best, best_score = None, 0
         for story, headline, body in articles:
             if story["url"] in seen_urls or story["headline"].casefold() in seen_titles:
                 continue
-            score = _score(terms, topics, headline, body)
+            score = _score(terms, places, topics, headline, body)
             if score > best_score:
                 best, best_score = story, score
         if best:
